@@ -48,4 +48,3 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # Stryker mutation testing
 reports/
 .stryker-tmp/
-.spiral/
