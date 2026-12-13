@@ -10,7 +10,7 @@ test("runMain: --version prints version", async () => {
     stderr: () => {},
   });
   expect(code).toBe(ExitCode.OK);
-  expect(out.join("")).toContain("0.3.0");
+  expect(out.join("")).toContain("0.3.1");
 });
 
 test("runMain: 'help' command prints help text", async () => {
