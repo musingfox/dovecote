@@ -705,7 +705,7 @@ async function step8_nextSteps(
   header(8, 9, "Next: install CLI + verify");
   stdout.write("\n  Local install (macOS arm64 example):\n");
   stdout.write(
-    "    curl -L -o dovecote.tar.gz https://github.com/musingfox/dovecote/releases/download/cli-v0.1.0/dovecote-bun-darwin-arm64.tar.gz\n"
+    "    curl -L -o dovecote.tar.gz https://github.com/musingfox/dovecote/releases/download/cli-v0.3.0/dovecote-bun-darwin-arm64.tar.gz\n"
   );
   stdout.write("    tar -xzf dovecote.tar.gz && xattr -d com.apple.quarantine ./dovecote\n");
   stdout.write("    sudo mv dovecote /usr/local/bin/\n\n");

@@ -139,9 +139,9 @@ The token is stored in `$XDG_CONFIG_HOME/dovecote/config.json` (mode 0600), and 
 ### GitHub Actions
 
 ```yaml
-- uses: musingfox/dovecote/.github/actions/setup-dovecote@cli-v0.1.0
+- uses: musingfox/dovecote/.github/actions/setup-dovecote@cli-v0.3.0
   with:
-    version: "0.1.0"
+    version: "0.3.0"
     server-url: https://dovecote.example.com
     token: ${{ secrets.DOVECOTE_TOKEN }}
 
