@@ -41,6 +41,10 @@ name = "dovecote"
 preview_urls = false
 workers_dev = false
 
+[env.production.vars]
+GITHUB_OIDC_EXPECTED_AUD = "dovecote"
+GITHUB_OIDC_ALLOWED_OWNER = "musingfox"
+
 [env.production.observability]
 enabled = true
 
