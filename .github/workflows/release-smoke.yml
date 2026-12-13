@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag to smoke (e.g. cli-v0.1.0)
+        description: Tag to smoke (e.g. cli-v0.3.0)
         required: true
         type: string
-        default: cli-v0.1.0
+        default: cli-v0.3.0
       expected_version:
         description: Expected `dovecote --version` output
         required: true
         type: string
-        default: "0.1.0"
+        default: "0.3.0"
 
 permissions:
   contents: read
@@ -31,8 +31,10 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
 
+      # `uses` takes no expressions, so the action is run from the checkout of
+      # inputs.tag above rather than pinned to a fixed release.
       - name: Install via setup-dovecote@${{ inputs.tag }}
-        uses: musingfox/dovecote/.github/actions/setup-dovecote@cli-v0.1.0
+        uses: ./.github/actions/setup-dovecote
         with:
           version: ${{ inputs.expected_version }}
 
