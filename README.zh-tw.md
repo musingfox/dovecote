@@ -139,9 +139,9 @@ token 存在 `$XDG_CONFIG_HOME/dovecote/config.json`（mode 0600），剩餘效�
 ### GitHub Actions
 
 ```yaml
-- uses: musingfox/dovecote/.github/actions/setup-dovecote@cli-v0.3.0
+- uses: musingfox/dovecote/.github/actions/setup-dovecote@cli-v0.3.1
   with:
-    version: "0.3.0"
+    version: "0.3.1"
     server-url: https://dovecote.example.com
     token: ${{ secrets.DOVECOTE_TOKEN }}
 

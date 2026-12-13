@@ -129,7 +129,7 @@ async function check1_cliInstalled(): Promise<void> {
       "CLI is on PATH",
       [`\`dovecote\` not found in PATH (\`PATH=${env.PATH ?? ""}\`)`],
       [
-        "Download from https://github.com/musingfox/dovecote/releases/tag/cli-v0.3.0",
+        "Download from https://github.com/musingfox/dovecote/releases/tag/cli-v0.3.1",
         "Extract → `sudo mv dovecote /usr/local/bin/`",
         platform() === "darwin"
           ? "macOS: `xattr -d com.apple.quarantine $(command -v dovecote)`"

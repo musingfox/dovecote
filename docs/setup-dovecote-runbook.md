@@ -2,7 +2,7 @@
 
 `setup-dovecote` is a composite GitHub Action that downloads a tagged dovecote CLI binary, verifies its `SHA256SUMS`, places it on `PATH`, and (optionally) exports `DOVECOTE_TOKEN` / `DOVECOTE_SERVER_URL` for downstream steps.
 
-This runbook walks a fresh consumer through one end-to-end install against the real `cli-v0.3.0` tag.
+This runbook walks a fresh consumer through one end-to-end install against the real `cli-v0.3.1` tag.
 
 ## Minimum workflow snippet
 
@@ -17,16 +17,16 @@ jobs:
   notify:
     runs-on: ubuntu-latest
     steps:
-      - uses: musingfox/dovecote/.github/actions/setup-dovecote@cli-v0.3.0
+      - uses: musingfox/dovecote/.github/actions/setup-dovecote@cli-v0.3.1
         with:
-          version: "0.3.0"
+          version: "0.3.1"
           server-url: https://dovecote.example.com
           token: ${{ secrets.DOVECOTE_TOKEN }}
 
       - run: dovecote notify telegram-ops --text "deploy ${{ github.event.workflow_run.conclusion }}"
 ```
 
-Pin to the tag (`@cli-v0.3.0`) rather than a moving ref. Each CLI release ships its own tag; bump the pin when you intend to upgrade.
+Pin to the tag (`@cli-v0.3.1`) rather than a moving ref. Each CLI release ships its own tag; bump the pin when you intend to upgrade.
 
 ## Required secrets
 
