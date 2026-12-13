@@ -39,33 +39,19 @@ Pin to the tag (`@cli-v0.1.0`) rather than a moving ref. Each CLI release ships 
 
 ## Token provisioning
 
-A stored CI token can be issued by the same OAuth flow as interactive CLI users; you bootstrap a CI-only client once, then use `dovecote auth login --label` to label the resulting token for traceability. The token this flow mints carries `dovecote:admin` as well as `dovecote:notify`, because `/v1/auth/exchange` requires the admin scope.
+Mint a stored CI token with `dovecote tokens create` from a workstation whose CLI holds a `dovecote:admin` token, and label it for traceability. The token `bun run setup` writes to the CLI config carries the scopes chosen in the wizard's user step; include `dovecote:admin` there.
 
 Alternatively, skip the stored token: set the action's `oidc-audience` input instead of `token` (they are mutually exclusive), give the job `permissions: id-token: write`, and the action exchanges the job's GitHub OIDC `id_token` at `/v1/auth/github-oidc` for a token capped at 15 minutes. This needs `server-url`, and the worker must have `GITHUB_OIDC_EXPECTED_AUD` (equal to the audience you pass) and `GITHUB_OIDC_ALLOWED_OWNER` set; without them the endpoint returns 503.
 
-1. **Bootstrap a CI client** (one-time, against your deployment):
+1. **Mint a runtime token** from that workstation:
 
    ```bash
-   curl -X POST https://<your-deployment-url>/admin/bootstrap-client \
-     -H "Authorization: Bearer <ADMIN_TOKEN>" \
-     -H "Content-Type: application/json" \
-     -d '{"clientName":"ci-runner","redirectUris":["http://127.0.0.1/"]}'
+   dovecote tokens create --scope dovecote:notify --label "ci-runner-$(date +%Y%m%d)"
    ```
 
-   The redirect URI must be exactly `http://127.0.0.1/`: the CLI listens on `http://127.0.0.1:<random port>` with no path, and the server ignores the port of a loopback redirect but matches its host and path, so `localhost` or a `/cb` path is refused. Save the returned `client_id` as `DOVECOTE_CLIENT_ID`. See [client-bootstrap.md](./client-bootstrap.md) for the full flow.
+   Store the printed `dvct_...` token as the `DOVECOTE_TOKEN` secret.
 
-2. **Mint a runtime token** from a workstation (interactive OAuth + label):
-
-   ```bash
-   export DOVECOTE_CLIENT_ID=<client_id from step 1>
-   dovecote auth login \
-     --server-url https://<your-deployment-url> \
-     --label "ci-runner-$(date +%Y%m%d)"
-   ```
-
-   The CLI prints `Logged in. tokenId=... label='ci-runner-...'`. Copy the runtime token (`dvct_...`) from `$XDG_CONFIG_HOME/dovecote/config.json` and store it as the `DOVECOTE_TOKEN` secret.
-
-3. **Rotate periodically.** Runtime tokens cap at 90d TTL. Schedule a refresh well before expiry; `dovecote tokens list --remote` shows what's outstanding.
+2. **Rotate periodically.** Runtime tokens cap at 90d TTL. Schedule a refresh well before expiry; `dovecote tokens list --remote` shows what's outstanding.
 
 
 

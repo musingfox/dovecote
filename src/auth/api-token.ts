@@ -365,7 +365,7 @@ export async function getTokenMetadataByTokenId(
  * The record of the dvct token an OAuth grant is bound to, or null when the
  * grant no longer counts: no tokenId in its props (grants made before the
  * binding), the record is gone (revoked), expired, or owned by another user.
- * /mcp, token refresh and /v1/auth/exchange all apply this one rule.
+ * /mcp and token refresh both apply this one rule.
  */
 export async function getLiveBoundToken(
   tokenId: unknown,

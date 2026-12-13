@@ -301,7 +301,7 @@ function registerAuthorizeFormRoutes(
 
     // 4. Complete the grant. request = the re-validated AuthRequest (PKCE
     //    carried through); scope = the token's stored scopes (M5); props
-    //    carry the identity downstream (/v1/auth/exchange, /mcp); tokenId
+    //    carry the identity downstream (/mcp); tokenId
     //    binds the grant to this dvct token so /mcp can re-check it. Metadata
     //    is plaintext in listUserGrants, so it names the token there too.
     const auth = outcome.auth;

@@ -21,7 +21,7 @@ test("device flag removed: --device yields USAGE with unknown option in stderr",
   const err: string[] = [];
   const code = await runMain({
     argv: ["auth", "login", "--device"],
-    env: { HOME: "/no", DOVECOTE_CLIENT_ID: "x" },
+    env: { HOME: "/no" },
     stdout: () => {},
     stderr: (s) => err.push(s),
     configPath: cfgPath,

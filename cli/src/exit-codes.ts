@@ -5,8 +5,8 @@
  * 1  generic error
  * 2  usage / argv error (bad flags, missing required arguments)
  * 3  no local config (logged out)
- * 4  upstream resource not found (404) — includes "no TTY for browser" and channel-not-found
- * 5  OAuth flow declined / state mismatch / loopback timeout
+ * 4  upstream resource not found (404) — includes channel-not-found
+ * 5  pasted token rejected by the server
  * 6  insufficient scope / 403
  * 7  upstream 5xx / network / unreachable
  * 8  local FS write error

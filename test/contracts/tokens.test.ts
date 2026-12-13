@@ -3,7 +3,6 @@ import {
   tokenMetadataSchema,
   tokenIssueRequestSchema,
   tokenIssueResponseSchema,
-  tokenExchangeRequestSchema,
   tokenRenewRequestSchema,
   tokenListResponseSchema,
   expiresInToSeconds,
@@ -113,12 +112,8 @@ test("C-Server-3: expiresInToSeconds maps each enum value", () => {
   expect(expiresInToSeconds("90d")).toBe(7_776_000);
 });
 
-test("C-Server-3: tokenExchangeRequestSchema and tokenRenewRequestSchema accept empty", () => {
-  expect(tokenExchangeRequestSchema.safeParse({}).success).toBe(true);
+test("C-Server-3: tokenRenewRequestSchema accepts empty", () => {
   expect(tokenRenewRequestSchema.safeParse({}).success).toBe(true);
-  expect(
-    tokenExchangeRequestSchema.safeParse({ expiresIn: "90d", label: "x" }).success
-  ).toBe(true);
   expect(
     tokenRenewRequestSchema.safeParse({ expiresIn: "bogus" }).success
   ).toBe(false);

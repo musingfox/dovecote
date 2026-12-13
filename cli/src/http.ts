@@ -12,9 +12,7 @@ export interface RequestOptions {
   body?: unknown;
   /** Override default 30s timeout in ms. */
   timeoutMs?: number;
-  /** Set Authorization header explicitly (used by exchange call with OAuth bearer). */
-  authHeader?: string;
-  /** When true, skip bearer auto-attach + auto-renew. Used for /health, /token, /authorize. */
+  /** When true, skip bearer auto-attach + auto-renew. Used for /health. */
   noAuth?: boolean;
   /** Extra headers to merge in. */
   headers?: Record<string, string>;
@@ -56,7 +54,7 @@ export interface HttpClientDeps {
  * Build a CLI HTTP client. Each request:
  *   1. If config-sourced token AND expiresAt - now < threshold → try renew once
  *      (failures are swallowed; original request still fires).
- *   2. Attaches `Authorization: Bearer <token>` (unless noAuth or authHeader override).
+ *   2. Attaches `Authorization: Bearer <token>` (unless noAuth).
  *   3. AbortController for timeoutMs (default 30s).
  *   4. Maps 401 expired_token → CliError(ExitCode.TOKEN_EXPIRED).
  */
@@ -67,7 +65,7 @@ export function createHttpClient(deps: HttpClientDeps) {
 
   async function request(opts: RequestOptions): Promise<HttpResponse> {
     // Auto-renew step (only for config-sourced tokens, not env-sourced).
-    if (!opts.noAuth && !opts.authHeader) {
+    if (!opts.noAuth) {
       await maybeAutoRenew();
     }
 
@@ -80,9 +78,7 @@ export function createHttpClient(deps: HttpClientDeps) {
       ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(opts.headers ?? {}),
     };
-    if (opts.authHeader) {
-      headers["Authorization"] = opts.authHeader;
-    } else if (active && !opts.noAuth) {
+    if (active && !opts.noAuth) {
       headers["Authorization"] = `Bearer ${active.token}`;
     }
 

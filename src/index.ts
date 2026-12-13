@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import OAuthProvider, { getOAuthApi } from "@cloudflare/workers-oauth-provider";
+import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import type { OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
 import apiApp from "./api.js";
 import authorizeApp from "./auth/authorize.js";
@@ -7,10 +7,6 @@ import { SCOPES_SUPPORTED } from "./auth/scopes.js";
 import { bearerMiddleware } from "./auth/bearer.js";
 import { getHealthResponse } from "./version.js";
 import type { Env } from "./types.js";
-import {
-  createAuthExchangeApp,
-  makeDefaultOAuthUnwrapper,
-} from "./auth-exchange.js";
 import { createAuthGithubOidcApp } from "./auth-github-oidc.js";
 import { issueToken, TOKEN_PREFIX, verifyToken } from "./auth/api-token.js";
 import { checkRateLimit } from "./auth/rate-limit.js";
@@ -86,11 +82,11 @@ const oauthPaths = [
 ];
 
 // The provider throws when built for an http origin that is not loopback (a
-// 500 on OAuth paths, a misleading 401 on /v1/auth/exchange), so such
-// requests are turned away before oauthProviderFor or getOAuthApi runs.
+// 500 on OAuth paths), so such requests are turned away before
+// oauthProviderFor runs.
 // Other methods get a 400 rather than a redirect: their body (a client
 // secret, a pasted dvct token, a bearer) has already crossed in cleartext.
-for (const path of [...oauthPaths, "/v1/auth/exchange"]) {
+for (const path of oauthPaths) {
   app.use(path, async (c, next) => {
     const url = new URL(c.req.url);
     if (url.protocol !== "http:" || isLoopbackHostname(url.hostname)) return next();
@@ -108,19 +104,8 @@ app.use("/token", guardTokenClientId);
 
 app.get("/health", (c) => c.json(getHealthResponse()));
 
-// Carve-out: /v1/auth/exchange validates an OAuth bearer (not dvct_*),
-// so it must run BEFORE the /v1/* bearer middleware.
-const authExchangeApp = createAuthExchangeApp({
-  issueToken,
-  checkRateLimit,
-  unwrapOAuthToken: makeDefaultOAuthUnwrapper((env, origin) =>
-    getOAuthApi(oauthOptionsFor(origin), env),
-  ),
-});
-app.route("/", authExchangeApp);
-
 // Carve-out: /v1/auth/github-oidc verifies a GitHub Actions OIDC id_token,
-// so it too must precede the /v1/* bearer middleware (ADR 0001).
+// so it must precede the /v1/* bearer middleware (ADR 0001).
 const authGithubOidcApp = createAuthGithubOidcApp({
   issueToken,
   checkRateLimit,

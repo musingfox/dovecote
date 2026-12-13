@@ -263,8 +263,7 @@ async function check4_loggedIn(): Promise<TokenCtx | null> {
         `~/.config/dovecote/config.json does not exist (XDG_CONFIG_HOME=${env.XDG_CONFIG_HOME ?? "(unset)"})`,
       ],
       [
-        "Run: `dovecote auth login --label \"$(hostname)\"`",
-        "Or for headless/CI: `dovecote auth login --token` (provide dvct_* token on stdin)",
+        "Run: `dovecote auth login` (provide a dvct_* token on stdin)",
       ]
     );
     return null;

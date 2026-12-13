@@ -23,13 +23,6 @@ export const tokenIssueRequestSchema = z.object({
 });
 export type TokenIssueRequest = z.infer<typeof tokenIssueRequestSchema>;
 
-// POST /v1/auth/exchange request body — both fields optional.
-export const tokenExchangeRequestSchema = z.object({
-  expiresIn: expiresInSchema.optional(),
-  label: z.string().max(64).optional(),
-});
-export type TokenExchangeRequest = z.infer<typeof tokenExchangeRequestSchema>;
-
 // POST /v1/auth/github-oidc request body — `id_token` is mandatory.
 export const tokenExchangeOidcRequestSchema = z.object({
   id_token: z.string().min(1),

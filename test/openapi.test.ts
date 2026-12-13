@@ -60,6 +60,8 @@ test("OpenApiSurfaceSync: regenerated spec drops removed auth paths and gains /v
   expect(spec.paths).not.toHaveProperty("/v1/auth/exchange-oidc");
   expect(spec.paths).not.toHaveProperty("/v1/auth/device-authorize");
   expect(spec.paths).not.toHaveProperty("/v1/auth/exchange-device");
+  expect(spec.paths).not.toHaveProperty("/v1/auth/exchange");
+  expect(spec.components.schemas).not.toHaveProperty("TokenExchangeRequest");
   expect(spec.paths).toHaveProperty("/v1/auth/whoami");
   const op = spec.paths["/v1/auth/whoami"].get;
   expect(op).toBeDefined();

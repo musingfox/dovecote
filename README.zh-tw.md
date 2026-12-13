@@ -15,9 +15,9 @@ Dovecote 是部署在 Cloudflare Workers 上、可自行架設的通知閘道。
 - **MCP server**：位於 `/mcp`，走 stateless Streamable HTTP，提供 `send_notification` 與 `list_channels` 兩個 tool。可以當 Claude.ai 的 custom connector，也可以從 Claude Code 使用。
 - **OAuth 2.1 授權伺服器**：建構在 [`@cloudflare/workers-oauth-provider`](https://github.com/cloudflare/workers-oauth-provider) 之上。每個 authorization code flow 都必須用 PKCE，且只接受 S256，提供 RFC 8414 授權伺服器 metadata 與 RFC 9728 protected resource metadata 供 MCP client discovery，並且不開放動態客戶端註冊。
 - **無密碼登入**：`/authorize` 頁面接受貼上的 `dvct_*` API token，整個系統裡不存在使用者密碼。
-- **三條身分路徑，一個認證 context**：MCP client 使用 OAuth access token；CLI 在 `/v1/auth/exchange` 把 OAuth token 換成 API token；GitHub Actions 在 `/v1/auth/github-oidc` 用 OIDC `id_token` 換 token（會驗證簽章、audience、到期時間與 repository owner，token 上限 15 分鐘）。
+- **三條身分路徑，一個認證 context**：MCP client 使用綁定 `dvct_*` token 的 OAuth access token；CLI 儲存貼上的 `dvct_*` token；GitHub Actions 在 `/v1/auth/github-oidc` 用 OIDC `id_token` 換 token（會驗證簽章、audience、到期時間與 repository owner，token 上限 15 分鐘）。
 - **REST API**：`/v1/*` 給不支援 MCP 的呼叫端使用。`openapi.json` 由 zod contract 產生，與程式碼不一致時 CI 會失敗。
-- **配套的 CLI 與 GitHub Action**：`dovecote` CLI 透過 loopback redirect 走 OAuth + PKCE 登入，並以 Linux、macOS、Windows 的獨立執行檔發布。`setup-dovecote` action 在 workflow 裡安裝 CLI，並用 `SHA256SUMS` 驗證。
+- **配套的 CLI 與 GitHub Action**：`dovecote` CLI 以貼上的 `dvct_*` token 登入，並以 Linux、macOS、Windows 的獨立執行檔發布。`setup-dovecote` action 在 workflow 裡安裝 CLI，並用 `SHA256SUMS` 驗證。
 
 ## 架構
 
@@ -30,7 +30,7 @@ flowchart LR
   subgraph Worker["Cloudflare Worker (Hono root router)"]
     OP["OAuthProvider<br/>/authorize /token /.well-known/*"]
     MCPS["/mcp<br/>MCP server"]
-    EX["/v1/auth/exchange<br/>/v1/auth/github-oidc"]
+    EX["/v1/auth/github-oidc"]
     BM["/v1/* bearer middleware<br/>dvct_* tokens"]
     SVC["Services<br/>scope checks + audit"]
     REG["Channel registry"]
@@ -42,7 +42,6 @@ flowchart LR
 
   MCPC -- "OAuth 2.1 + PKCE" --> OP
   OP -- "validated bearer" --> MCPS
-  CLI -- "OAuth token for dvct_*" --> EX
   GHA -- "OIDC id_token for dvct_*" --> EX
   CLI -- "Bearer dvct_*" --> BM
   GHA -- "Bearer dvct_*" --> BM
@@ -117,7 +116,6 @@ dovecote notify telegram-ops --text "hello from dovecote"
 | `GET` / `POST /v1/tokens` | `dvct_*` | 列出或簽發 API token |
 | `POST /v1/tokens/:tokenId/renew` | `dvct_*` | 續期 token |
 | `DELETE /v1/tokens/:tokenId` | `dvct_*` | 撤銷 token |
-| `POST /v1/auth/exchange` | OAuth bearer | 用 OAuth access token 換 `dvct_*` token |
 | `POST /v1/auth/github-oidc` | GitHub OIDC `id_token` | 用 GitHub Actions 身分換短效的 `dvct_*` token |
 
 [`openapi.json`](./openapi.json) 收錄上表所有端點的 schema，用 `bun run openapi:gen` 重新產生。worker 設好 `GITHUB_OIDC_EXPECTED_AUD` 與 `GITHUB_OIDC_ALLOWED_OWNER` 之前，GitHub OIDC 端點會回 503。
@@ -128,16 +126,15 @@ CLI 以 linux-x64、linux-arm64、darwin-x64、darwin-arm64、windows-x64 的獨
 
 ### 本機安裝
 
-下載對應平台的壓縮檔，用 `SHA256SUMS` 驗證後解壓，把 `dovecote` 放進 `PATH`。如果 `bun run setup` 已經寫好 `~/.config/dovecote/config.json`，CLI 就能直接使用；否則透過瀏覽器 OAuth 流程登入：
+下載對應平台的壓縮檔，用 `SHA256SUMS` 驗證後解壓，把 `dovecote` 放進 `PATH`。如果 `bun run setup` 已經寫好 `~/.config/dovecote/config.json`，CLI 就能直接使用；否則從 stdin 貼上 `dvct_*` token 登入：
 
 ```bash
-export DOVECOTE_CLIENT_ID=<id from POST /admin/bootstrap-client>
 dovecote auth login --server-url https://dovecote.example.com
 dovecote ping
 dovecote notify telegram-ops --text "hello from cli"
 ```
 
-瀏覽器流程最後會呼叫 `/v1/auth/exchange`，這一步需要 `dovecote:admin` scope。如果手上只有 notify scope 的 token，或是在 headless 機器上，請改用 `dovecote auth login --token`，它會從 stdin 讀取 `dvct_*` token。token 存在 `$XDG_CONFIG_HOME/dovecote/config.json`（mode 0600），剩餘效期少於 14 天時 CLI 會自動續期。完整指令清單（`auth`、`notify`、`channels`、`tokens`、`ping`）請執行 `dovecote --help`。
+token 存在 `$XDG_CONFIG_HOME/dovecote/config.json`（mode 0600），剩餘效期少於 14 天時 CLI 會自動續期。完整指令清單（`auth`、`notify`、`channels`、`tokens`、`ping`）請執行 `dovecote --help`。
 
 ### GitHub Actions
 
@@ -207,7 +204,7 @@ TEST_BASE_URL=https://dovecote.example.com bun run test:e2e:remote
 - **速率限制**：admin 端點每個 IP 每 60 秒限 5 次。token、notify、OIDC 與 authorize 端點各有自己的每 IP 限制。
 - **稽核軌跡**：授權、特權操作與每一次發送都會記錄到 KV，保留 90 天，同時輸出成 console log，可在 Workers Logs（每個環境都已啟用）查詢。每次發送都會寫一筆 `notify.send` 記錄，載明 `dvct_*` token 的 id 與 label。
 - **防點擊劫持標頭**：`/authorize` 回傳 `Content-Security-Policy: frame-ancestors 'none'` 與 `X-Frame-Options: DENY`。
-- **Scope**：`dovecote:notify` 用來發送通知。簽發或撤銷 token、列出或續期其他使用者的 token，以及在 `/v1/auth/exchange` 交換 OAuth token，都需要 `dovecote:admin`。
+- **Scope**：`dovecote:notify` 用來發送通知。簽發或撤銷 token、列出或續期其他使用者的 token，都需要 `dovecote:admin`。
 
 ### 漏洞通報
 

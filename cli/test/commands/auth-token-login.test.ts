@@ -74,7 +74,7 @@ test("token login: dvct_abc whoami 200 writes config with token and prints token
     {
       argv: ["--token", "--server-url", "https://srv"],
       globalFlags: { json: false, quiet: false, verbose: false },
-      env: {}, // no DOVECOTE_CLIENT_ID required for --token
+      env: {},
       stdout: (s) => out.push(s),
       stderr: () => {},
       configPath: cfgPath,
@@ -230,4 +230,65 @@ test("token login: empty stdin → USAGE 'no token provided'", async () => {
   expect(code).toBe(ExitCode.USAGE);
   expect(err.join("")).toContain("no token provided");
   expect(calls.length).toBe(0);
+});
+
+// CliBrowserLoginRemoved: a pasted token is the only way in, so `auth login`
+// reads it from stdin without --token and ignores DOVECOTE_CLIENT_ID.
+test("auth login without --token reads a dvct token from stdin", async () => {
+  const { fetch: fetchImpl, calls } = makeFetch([
+    (call) => (call.url.includes("/v1/auth/whoami") ? whoamiSuccess() : null),
+  ]);
+  const code = await runAuthLogin(
+    {
+      argv: ["--server-url", "https://srv"],
+      globalFlags: { json: false, quiet: false, verbose: false },
+      env: { DOVECOTE_CLIENT_ID: "ignored" },
+      stdout: () => {},
+      stderr: () => {},
+      configPath: cfgPath,
+      fetchImpl,
+    },
+    { readStdin: async () => "dvct_abc\n" }
+  );
+  expect(code).toBe(ExitCode.OK);
+  expect(calls.map((c) => c.url)).toEqual(["https://srv/v1/auth/whoami"]);
+  const cfg = await readConfig(cfgPath);
+  expect(cfg?.tokens[0]?.token).toBe("dvct_abc");
+});
+
+test("auth login on a TTY prompts for the token on stderr", async () => {
+  const { fetch: fetchImpl } = makeFetch([
+    (call) => (call.url.includes("/v1/auth/whoami") ? whoamiSuccess() : null),
+  ]);
+  const err: string[] = [];
+  await runAuthLogin(
+    {
+      argv: ["--server-url", "https://srv"],
+      globalFlags: { json: false, quiet: false, verbose: false },
+      env: {},
+      stdout: () => {},
+      stderr: (s) => err.push(s),
+      configPath: cfgPath,
+      fetchImpl,
+    },
+    { readStdin: async () => "dvct_abc", isTTY: true }
+  );
+  expect(err.join("")).toContain("Ctrl-D");
+});
+
+test("auth login names the dvct_ prefix when the pasted token lacks it", async () => {
+  const err: string[] = [];
+  const code = await runAuthLogin(
+    {
+      argv: ["--server-url", "https://srv"],
+      globalFlags: { json: false, quiet: false, verbose: false },
+      env: {},
+      stdout: () => {},
+      stderr: (s) => err.push(s),
+      configPath: cfgPath,
+    },
+    { readStdin: async () => "oauth_abc", isTTY: false }
+  );
+  expect(code).toBe(ExitCode.USAGE);
+  expect(err.join("")).toContain("dvct_");
 });

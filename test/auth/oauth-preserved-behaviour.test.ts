@@ -83,10 +83,9 @@ test("GET /authorize with code_challenge_method=plain is 400", async () => {
   expect(((await res.json()) as { error: string }).error).toBe("invalid_request");
 });
 
-test("the CLI's loopback client signs in on an ephemeral 127.0.0.1 port", async () => {
+test("a loopback client signs in on an ephemeral 127.0.0.1 port", async () => {
   const env = makeEnv();
   const doFetch = fetcher(env);
-  // Same registration as the production dovecote-cli-loopback client.
   const clientId = await bootstrapClient(doFetch, ["http://127.0.0.1"]);
   const { accessToken } = await runFormOAuthFlow({
     doFetch,
@@ -98,32 +97,6 @@ test("the CLI's loopback client signs in on an ephemeral 127.0.0.1 port", async 
     baseUrl: BASE,
   });
   expect(accessToken).toBeTruthy();
-});
-
-test("POST /v1/auth/exchange trades a real OAuth access token for a dvct_ token", async () => {
-  const env = makeEnv();
-  const doFetch = fetcher(env);
-  const clientId = await bootstrapClient(doFetch, ["http://127.0.0.1"]);
-  const { accessToken } = await runFormOAuthFlow({
-    doFetch,
-    env,
-    clientId,
-    redirectUri: "http://127.0.0.1:53017",
-    scope: "dovecote:admin",
-    state: "s",
-    tokenScopes: ["dovecote:admin", "dovecote:notify"],
-    baseUrl: BASE,
-  });
-
-  const res = await doFetch(
-    new Request(`${BASE}/v1/auth/exchange`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: "{}",
-    }),
-  );
-  expect(res.status).toBe(201);
-  expect(((await res.json()) as { token: string }).token).toMatch(/^dvct_/);
 });
 
 test("POST /token refuses a code redeemed without its S256 verifier", async () => {
@@ -181,14 +154,6 @@ test("plain http on a public host redirects GET and HEAD to https and refuses ot
 
   const token = await doFetch(new Request("http://dovecote.example/token", { method: "POST", body: "" }));
   expect(token.status).toBe(400);
-  const exchange = await doFetch(
-    new Request("http://dovecote.example/v1/auth/exchange", {
-      method: "POST",
-      headers: { Authorization: "Bearer not-a-real-token", "Content-Type": "application/json" },
-      body: "{}",
-    }),
-  );
-  expect(exchange.status).toBe(400);
 });
 
 test("plain http on a loopback host still serves OAuth", async () => {

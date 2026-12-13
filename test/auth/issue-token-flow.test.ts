@@ -8,10 +8,10 @@
  *   4. MissingPepperError: 503
  *   5. KVWriteError: config-driven body
  *        - errorMode "surface" (admin/device) -> "Failed to persist token"
- *        - errorMode "swallow" (auth-exchange/oidc) -> "internal error"
+ *        - errorMode "swallow" (oidc) -> "internal error"
  *   6. Unknown error: config-driven disposition
  *        - errorMode "surface" (admin/device) -> rethrow (text/plain 500 via Hono)
- *        - errorMode "swallow" (auth-exchange/oidc) -> swallow (json 500)
+ *        - errorMode "swallow" (oidc) -> swallow (json 500)
  */
 import { test, expect, mock, spyOn, beforeEach } from "bun:test";
 import { Hono } from "hono";

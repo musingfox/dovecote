@@ -1,5 +1,5 @@
 /**
- * Single-issue pipeline: shared by auth-exchange and auth-github-oidc.
+ * Single-issue pipeline used by auth-github-oidc.
  *
  * Pipeline: checkRateLimit (if provided) → issueToken → response + audit.
  *
@@ -57,7 +57,7 @@ export interface IssueTokenFlowOpts {
    * Per-endpoint error disposition:
    *   "surface" — admin / device-poll: KVWriteError -> 500 "Failed to persist token";
    *               unknown Error -> rethrow (lets Hono default-500 handle it).
-   *   "swallow" — auth-exchange / oidc: both KVWriteError and unknown -> 500 generic
+   *   "swallow" — oidc: both KVWriteError and unknown -> 500 generic
    *               "internal error" JSON, no rethrow.
    * Default: "swallow".
    */

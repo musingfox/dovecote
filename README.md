@@ -15,9 +15,9 @@ Long-running agents (a Claude Code session, a Claude.ai conversation, a CI pipel
 - **MCP server** at `/mcp` over stateless Streamable HTTP, with two tools: `send_notification` and `list_channels`. It works as a Claude.ai custom connector and from Claude Code.
 - **OAuth 2.1 authorization server**, built on [`@cloudflare/workers-oauth-provider`](https://github.com/cloudflare/workers-oauth-provider): PKCE required on every authorization code flow and S256-only, RFC 8414 authorization server metadata and RFC 9728 protected resource metadata for MCP client discovery, and no dynamic client registration.
 - **Passwordless sign-in.** The `/authorize` page accepts a pasted `dvct_*` API token, so no user password exists anywhere in the system.
-- **Three identity paths, one auth context.** MCP clients use OAuth access tokens; the CLI trades its OAuth token for an API token at `/v1/auth/exchange`; GitHub Actions trades its OIDC `id_token` at `/v1/auth/github-oidc` (signature, audience, expiry and repository owner are verified, and the token is capped at 15 minutes).
+- **Three identity paths, one auth context.** MCP clients use OAuth access tokens bound to a `dvct_*` token; the CLI stores a pasted `dvct_*` token; GitHub Actions trades its OIDC `id_token` at `/v1/auth/github-oidc` (signature, audience, expiry and repository owner are verified, and the token is capped at 15 minutes).
 - **REST API** under `/v1/*` for callers without MCP. `openapi.json` is generated from the zod contracts, and CI fails when it drifts.
-- **Companion CLI and GitHub Action.** The `dovecote` CLI logs in with OAuth + PKCE on a loopback redirect and ships as standalone binaries for Linux, macOS and Windows. The `setup-dovecote` action installs it in a workflow and checks it against `SHA256SUMS`.
+- **Companion CLI and GitHub Action.** The `dovecote` CLI logs in with a pasted `dvct_*` token and ships as standalone binaries for Linux, macOS and Windows. The `setup-dovecote` action installs it in a workflow and checks it against `SHA256SUMS`.
 
 ## Architecture
 
@@ -30,7 +30,7 @@ flowchart LR
   subgraph Worker["Cloudflare Worker (Hono root router)"]
     OP["OAuthProvider<br/>/authorize /token /.well-known/*"]
     MCPS["/mcp<br/>MCP server"]
-    EX["/v1/auth/exchange<br/>/v1/auth/github-oidc"]
+    EX["/v1/auth/github-oidc"]
     BM["/v1/* bearer middleware<br/>dvct_* tokens"]
     SVC["Services<br/>scope checks + audit"]
     REG["Channel registry"]
@@ -42,7 +42,6 @@ flowchart LR
 
   MCPC -- "OAuth 2.1 + PKCE" --> OP
   OP -- "validated bearer" --> MCPS
-  CLI -- "OAuth token for dvct_*" --> EX
   GHA -- "OIDC id_token for dvct_*" --> EX
   CLI -- "Bearer dvct_*" --> BM
   GHA -- "Bearer dvct_*" --> BM
@@ -117,7 +116,6 @@ Both tools require the `dovecote:notify` scope.
 | `GET` / `POST /v1/tokens` | `dvct_*` | List or mint API tokens |
 | `POST /v1/tokens/:tokenId/renew` | `dvct_*` | Renew a token |
 | `DELETE /v1/tokens/:tokenId` | `dvct_*` | Revoke a token |
-| `POST /v1/auth/exchange` | OAuth bearer | Trade an OAuth access token for a `dvct_*` token |
 | `POST /v1/auth/github-oidc` | GitHub OIDC `id_token` | Trade a GitHub Actions identity for a short-lived `dvct_*` token |
 
 [`openapi.json`](./openapi.json) holds the schema for every endpoint above and is regenerated with `bun run openapi:gen`. The GitHub OIDC endpoint returns 503 until the worker has `GITHUB_OIDC_EXPECTED_AUD` and `GITHUB_OIDC_ALLOWED_OWNER` set.
@@ -128,16 +126,15 @@ The CLI is released as standalone binaries for linux-x64, linux-arm64, darwin-x6
 
 ### Local install
 
-Download the archive for your platform, verify it against `SHA256SUMS`, extract it, and put `dovecote` on your `PATH`. If `bun run setup` already wrote `~/.config/dovecote/config.json`, the CLI is ready. Otherwise log in through the browser OAuth flow:
+Download the archive for your platform, verify it against `SHA256SUMS`, extract it, and put `dovecote` on your `PATH`. If `bun run setup` already wrote `~/.config/dovecote/config.json`, the CLI is ready. Otherwise paste a `dvct_*` token on stdin:
 
 ```bash
-export DOVECOTE_CLIENT_ID=<id from POST /admin/bootstrap-client>
 dovecote auth login --server-url https://dovecote.example.com
 dovecote ping
 dovecote notify telegram-ops --text "hello from cli"
 ```
 
-The browser flow ends at `/v1/auth/exchange`, which requires the `dovecote:admin` scope. With a notify-only token, or on a headless machine, use `dovecote auth login --token`, which reads a `dvct_*` token from stdin. The token is stored in `$XDG_CONFIG_HOME/dovecote/config.json` (mode 0600), and the CLI renews it automatically when fewer than 14 days remain. Run `dovecote --help` for the full command list (`auth`, `notify`, `channels`, `tokens`, `ping`).
+The token is stored in `$XDG_CONFIG_HOME/dovecote/config.json` (mode 0600), and the CLI renews it automatically when fewer than 14 days remain. Run `dovecote --help` for the full command list (`auth`, `notify`, `channels`, `tokens`, `ping`).
 
 ### GitHub Actions
 
@@ -207,7 +204,7 @@ Without `TEST_BASE_URL`, the E2E tests run in-process through `app.fetch()`. Wit
 - **Rate limiting:** admin endpoints allow 5 requests per 60 seconds per IP. The token, notify, OIDC and authorize endpoints have their own per-IP limits.
 - **Audit trail:** authorization, privileged operations and every send are logged to KV with a 90-day TTL, and as console lines that Workers Logs (enabled in every environment) can query. Each send writes a `notify.send` record naming the `dvct_*` token's id and label.
 - **Anti-clickjacking headers:** `/authorize` sends `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`.
-- **Scopes:** `dovecote:notify` sends notifications. `dovecote:admin` is required to mint or revoke tokens, to list or renew other users' tokens, and to exchange an OAuth token at `/v1/auth/exchange`.
+- **Scopes:** `dovecote:notify` sends notifications. `dovecote:admin` is required to mint or revoke tokens, and to list or renew other users' tokens.
 
 ### Vulnerability reporting
 

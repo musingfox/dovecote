@@ -57,8 +57,8 @@ Username charset: lowercase letters, digits, `_`, `-`, 1–64 chars.
 ### 3. Available scopes
 
 - `dovecote:notify` – send notifications
-- `dovecote:admin` – mint or revoke tokens, list or renew other users' tokens,
-  and exchange an OAuth token at `/v1/auth/exchange`. `/admin/revoke` and
+- `dovecote:admin` – mint or revoke tokens, and list or renew other users'
+  tokens. `/admin/revoke` and
   `/admin/bootstrap-client` are gated by `ADMIN_REVOKE_TOKEN`, not by a scope.
 
 ### 4. Required envs for the auth path
@@ -88,8 +88,8 @@ One exception this blanket rule would otherwise sweep up:
 ## First-Time Client Provisioning
 
 Claude.ai normally needs no provisioned client: it signs in with its client
-metadata document (see the README). Provision a client when that fails, or for
-the CLI's browser login, with this flip-switch deployment sequence:
+metadata document (see the README). Provision a client when that fails, with
+this flip-switch deployment sequence:
 
 1. **Enable bootstrap endpoint**:
    ```bash

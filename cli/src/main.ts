@@ -31,7 +31,7 @@ const HELP_TEXT = `dovecote ${CLI_VERSION}
 Usage: dovecote <command> [options]
 
 Commands:
-  auth login          Begin OAuth + exchange to acquire a runtime token
+  auth login          Store a dvct_* token read from stdin
   auth logout         Clear config; revoke the token if it has dovecote:admin
   auth whoami         Show current identity and server reachability
   notify <channel>    Send a notification (--text|--stdin|--embed-json)

@@ -44,8 +44,6 @@ curl -X POST https://<your-deployment-url>/admin/bootstrap-client \
 
 **Save the `client_id`** — you will need it for the next steps.
 
-For the CLI's browser login (`dovecote auth login`) instead of Claude.ai, register `"redirectUris": ["http://127.0.0.1/"]`: the CLI listens on `http://127.0.0.1:<random port>` with no path, and a loopback redirect is matched on host and path but not port.
-
 ### Step 3: Disable Bootstrap Endpoint
 
 Immediately delete the feature flag to disable the endpoint:
