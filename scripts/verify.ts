@@ -211,8 +211,8 @@ async function check3_healthEndpoint(ctx: ServerCtx | null): Promise<void> {
         "Server /health responds OK",
         [`HTTP ${res.status} ${res.statusText}`, body.slice(0, 200)],
         [
-          "Worker not deployed: `wrangler deployments list --name dovecote-staging`",
-          "Or worker errored: `wrangler tail --env staging`",
+          "Worker not deployed: `cf workers deployments list --worker dovecote-staging`",
+          "Or worker errored: `cf observability tail --worker dovecote-staging`",
         ]
       );
       return;
@@ -330,7 +330,7 @@ async function check5_ping(ctx: ServerCtx | null): Promise<void> {
       [
         r.stderr.includes("401") || r.stderr.includes("invalid_token")
           ? "Token expired or HMAC_PEPPER mismatch — re-run `dovecote auth login`"
-          : "Run `wrangler tail --env staging` to see server-side error",
+          : "Run `cf observability tail --worker dovecote-staging` to see server-side error",
       ]
     );
     return;
@@ -373,7 +373,7 @@ async function check6_notify(ctx: ServerCtx | null): Promise<void> {
           ? "Run `dovecote channels list` to see valid channel ids"
           : r.stderr.includes("rate_limited")
             ? "Rate-limited (default 60/min/IP). Wait 60s and retry."
-            : "Check `wrangler tail --env staging` for provider errors",
+            : "Check `cf observability tail --worker dovecote-staging` for provider errors",
       ]
     );
     return;

@@ -1,5 +1,5 @@
 /**
- * The claude.ai Client ID Metadata Document signs in on the wrangler-built
+ * The claude.ai Client ID Metadata Document signs in on the cf-built
  * bundle inside workerd, where the provider reads global_fetch_strictly_public
  * from the real compatibility flags. The document fetch goes to a stub.
  */

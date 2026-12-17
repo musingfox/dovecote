@@ -4,7 +4,6 @@ node_modules
 # output
 out
 dist
-dist-test/
 *.tgz
 
 # code coverage
@@ -24,8 +23,11 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .env.local
 .dev.vars
 
-# wrangler
+# wrangler, which cf runs as its bundler
 .wrangler/
+
+# cf build output, generated types and local state
+.cloudflare/
 
 # caches
 .eslintcache

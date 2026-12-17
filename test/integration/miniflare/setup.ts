@@ -3,7 +3,7 @@
  *
  * Prerequisites:
  *   Run `bun run test:integration:build` before executing integration tests.
- *   This produces `dist-test/index.js` which is loaded here.
+ *   This produces the cf Build Output bundle loaded here.
  */
 
 import { Miniflare } from "miniflare";
@@ -12,7 +12,7 @@ import fs from "node:fs";
 
 const DIST_BUNDLE = path.resolve(
   import.meta.dir,
-  "../../../dist-test/index.js",
+  "../../../.cloudflare/output/v1/workers/default/bundle/index.js",
 );
 
 let mf: Miniflare | null = null;

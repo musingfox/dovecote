@@ -4,7 +4,7 @@
  *
  * Interactive walkthrough for first-time deployment + user seeding +
  * minting a personal dvct_* CLI token. Targets the staging or production env defined
- * in wrangler.toml. Each step prints what it's about to do and lets you
+ * in cloudflare.config.ts. Each step prints what it's about to do and lets you
  * skip / re-run.
  *
  * Usage:
@@ -16,7 +16,7 @@
 
 import { randomBytes } from "node:crypto";
 import { DEFAULT_SCOPES } from "./wizard-defaults.js";
-import { makeWranglerKv, type WranglerKv } from "./lib/wrangler-kv.js";
+import { makeCfKv, resolveWorkerTarget, type CfKv } from "./lib/cf-kv.js";
 import { issueToken, KVWriteError } from "../src/auth/api-token.js";
 import { discordAdapter } from "../src/channels/discord.js";
 import { telegramAdapter } from "../src/channels/telegram.js";
@@ -29,15 +29,13 @@ import type { Env } from "../src/types.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout, stderr, env, argv, exit } from "node:process";
 import {
-  mkdtempSync,
   writeFileSync,
-  rmSync,
   mkdirSync,
   chmodSync,
   existsSync,
   readFileSync,
 } from "node:fs";
-import { tmpdir, homedir, hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -154,13 +152,13 @@ function saveState(envName: string, patch: Partial<WizardState>): void {
   writeFileSync(p, JSON.stringify(merged, null, 2) + "\n", { mode: 0o600 });
 }
 
-// ---------- wrangler shell helpers ----------
+// ---------- cf shell helpers ----------
 
-function wrangler(
+function cf(
   args: string[],
   opts: { capture?: boolean; stdin?: string } = {}
 ): { code: number; stdout: string; stderr: string } {
-  const res = spawnSync("wrangler", args, {
+  const res = spawnSync("cf", args, {
     stdio: opts.capture
       ? ["pipe", "pipe", "pipe"]
       : ["inherit", "inherit", "inherit"],
@@ -191,13 +189,11 @@ async function step0_prereqs(): Promise<void> {
   const bunVer = (bun.stdout || "").trim();
   ok(`bun ${bunVer}`);
 
-  // wrangler
-  const wr = spawnSync("wrangler", ["--version"], { encoding: "utf8" });
-  if (wr.status !== 0)
-    fail("`wrangler` not on PATH — run `bun install` to get the dev dependency");
-  // wrangler --version emits lines like "wrangler 4.40.2 (update available 4.94.0)"; grab first line
-  const wrVer = ((wr.stdout || "").split("\n")[0] ?? "").trim();
-  ok(wrVer);
+  // cf
+  const cfVersion = spawnSync("cf", ["--version"], { encoding: "utf8" });
+  if (cfVersion.status !== 0)
+    fail("`cf` not on PATH — run `bun install` to get the dev dependency");
+  ok(`cf ${((cfVersion.stdout || "").split("\n")[0] ?? "").trim()}`);
 
   // jq (optional — only the verify-from-stdout path uses it)
   const jq = spawnSync("jq", ["--version"], { encoding: "utf8" });
@@ -212,25 +208,22 @@ async function step0_prereqs(): Promise<void> {
 
 async function step1_authCheck(): Promise<void> {
   header(1, 9, "Cloudflare authentication");
-  const r = wrangler(["whoami"], { capture: true });
-  if (r.code !== 0) {
-    if (
-      /CLOUDFLARE_API_TOKEN/.test(r.stderr) ||
-      /not authenticated/i.test(r.stderr)
-    ) {
-      info(
-        "wrangler is not authenticated. Two options:\n" +
-          "    A) run `wrangler login` in another terminal (opens browser), then re-run this wizard.\n" +
-          "    B) set CLOUDFLARE_API_TOKEN env var to a token with Workers + KV edit permissions."
-      );
-      fail("Authenticate wrangler and re-run.");
-    }
-    fail(`wrangler whoami failed: ${r.stderr.trim()}`);
+  const r = cf(["auth", "whoami"], { capture: true });
+  let whoami: { authenticated?: boolean; email?: string } = {};
+  try {
+    whoami = JSON.parse(r.stdout);
+  } catch {
+    // non-JSON output means whoami itself failed; handled below
   }
-  const userLine = r.stdout
-    .split("\n")
-    .find((l) => /associated with the email|account id/i.test(l));
-  ok(`wrangler authenticated${userLine ? ` (${userLine.trim()})` : ""}`);
+  if (r.code !== 0 || whoami.authenticated !== true) {
+    info(
+      "cf is not authenticated. Two options:\n" +
+        "    A) run `cf auth login` in another terminal (opens browser), then re-run this wizard.\n" +
+        "    B) set CLOUDFLARE_API_TOKEN env var to a token with Workers + KV edit permissions."
+    );
+    fail(`Authenticate cf and re-run. ${r.stderr.trim()}`.trim());
+  }
+  ok(`cf authenticated${whoami.email ? ` (${whoami.email})` : ""}`);
 }
 
 interface SecretPlan {
@@ -242,7 +235,8 @@ interface SecretPlan {
 async function step2_secrets(): Promise<SecretPlan[]> {
   header(2, 9, `Generate + push secrets to dovecote (${envName})`);
 
-  const existing = wrangler(["secret", "list", "--env", envName], {
+  const { name: workerName } = await resolveWorkerTarget(envName);
+  const existing = cf(["workers", "secrets", "list", "--worker", workerName], {
     capture: true,
   });
   const existingNames = new Set<string>();
@@ -255,7 +249,7 @@ async function step2_secrets(): Promise<SecretPlan[]> {
         }
       }
     } catch {
-      // wrangler may emit non-JSON on older versions; ignore
+      // a non-JSON listing means no names to compare; treat every secret as unset
     }
   }
 
@@ -292,7 +286,7 @@ async function step2_secrets(): Promise<SecretPlan[]> {
     return plan;
   }
 
-  // Persist generated secrets to a local file BEFORE pushing — if the wrangler
+  // Persist generated secrets to a local file BEFORE pushing — if the cf
   // push fails, the user still has the values on disk to retry with.
   const secretsFile = join(homedir(), ".dovecote", `secrets-${envName}.txt`);
   mkdirSync(dirname(secretsFile), { recursive: true });
@@ -310,20 +304,21 @@ async function step2_secrets(): Promise<SecretPlan[]> {
   writeFileSync(secretsFile, lines.join("\n") + "\n", { mode: 0o600 });
   ok(`wrote ${secretsFile} (mode 0600) — copy to password manager, then delete`);
 
-  info(`pushing ${toPush.length} secret(s) via wrangler secret bulk...`);
-  const dir = mkdtempSync(join(tmpdir(), "dovecote-setup-"));
-  const file = join(dir, "secrets.json");
-  const payload: Record<string, string> = {};
-  for (const p of toPush) payload[p.name] = p.value;
-  writeFileSync(file, JSON.stringify(payload), { mode: 0o600 });
+  info(`pushing ${toPush.length} secret(s) via cf workers secrets bulk-edit...`);
+  const secrets: Record<string, { type: "secret_text"; text: string }> = {};
+  for (const p of toPush) secrets[p.name] = { type: "secret_text", text: p.value };
 
-  try {
-    const r = wrangler(["secret", "bulk", file, "--env", envName]);
-    if (r.code !== 0) fail("wrangler secret bulk failed");
-    ok(`pushed ${toPush.length} secret(s) to ${envName}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  // The body goes on stdin so the values never reach argv or a temp file.
+  // bulk-edit deploys a new version with the secrets at once.
+  const r = cf(
+    ["workers", "secrets", "bulk-edit", "--worker", workerName, "--file", "/dev/stdin"],
+    { capture: true, stdin: JSON.stringify({ secrets }) }
+  );
+  if (r.code !== 0) {
+    stderr.write(r.stderr);
+    fail("cf workers secrets bulk-edit failed");
   }
+  ok(`pushed ${toPush.length} secret(s) to ${envName}`);
   return plan;
 }
 
@@ -392,7 +387,7 @@ export function collectChannelRecords(
  */
 export async function provisionChannels(
   writes: ChannelWrite[],
-  kv: WranglerKv
+  kv: CfKv
 ): Promise<string[]> {
   const channelIds: string[] = [];
   for (const write of writes) {
@@ -451,10 +446,10 @@ async function step3_channel(): Promise<string[]> {
     return [];
   }
 
-  const kv = makeWranglerKv(
+  const kv = makeCfKv(
     envName,
-    (args) => wrangler(args, { capture: true }),
-    (key) => info(`writing ${key} (--remote)`)
+    (args, stdin) => cf(args, { capture: true, stdin }),
+    (key) => info(`writing ${key}`)
   );
 
   let channelIds: string[];
@@ -510,7 +505,7 @@ async function step4_deploy(): Promise<string> {
 
   const proceed = resume
     ? false
-    : await askYesNo("  Run `wrangler deploy --env " + envName + "` now?");
+    : await askYesNo("  Run `cf deploy --mode " + envName + "` now?");
   let serverUrl: string;
   if (!proceed) {
     serverUrl = await askUrl(
@@ -519,10 +514,10 @@ async function step4_deploy(): Promise<string> {
     saveState(envName, { serverUrl });
     return serverUrl;
   }
-  const r = wrangler(["deploy", "--env", envName], { capture: true });
+  const r = cf(["deploy", "--mode", envName], { capture: true });
   stdout.write(r.stdout);
   if (r.stderr) stderr.write(r.stderr);
-  if (r.code !== 0) fail("wrangler deploy failed");
+  if (r.code !== 0) fail("cf deploy failed");
 
   const urlMatch = r.stdout.match(/https:\/\/[\w.-]+workers\.dev/);
   if (urlMatch) {
@@ -531,7 +526,7 @@ async function step4_deploy(): Promise<string> {
     saveState(envName, { serverUrl });
     return serverUrl;
   }
-  warn("could not auto-detect deployed URL from wrangler output.");
+  warn("could not auto-detect deployed URL from cf deploy output.");
   serverUrl = await askUrl("  Paste the deployed worker URL:");
   saveState(envName, { serverUrl });
   return serverUrl;
@@ -601,17 +596,13 @@ async function step5_seedUser(secrets: SecretPlan[]): Promise<SeedResult> {
   };
   const json = JSON.stringify(record);
 
-  // --remote is REQUIRED on wrangler 4.x: `kv key put` defaults to writing
-  // the local miniflare cache (`.wrangler/state/...`), not the deployed
-  // worker's KV. Without it, the user record may not be visible to the worker.
-  const r = wrangler(
-    ["kv", "key", "put", "--remote", "--binding", "OAUTH_KV", `user:${username}`, json, "--env", envName],
-    { capture: true }
-  );
-  stdout.write(r.stdout);
-  if (r.code !== 0) {
-    stderr.write(r.stderr);
-    fail("wrangler kv key put failed");
+  try {
+    await makeCfKv(envName, (args, stdin) => cf(args, { capture: true, stdin })).put(
+      `user:${username}`,
+      json
+    );
+  } catch (e) {
+    fail(`writing user:${username} to KV failed: ${(e as Error).message}`);
   }
   ok(`user:${username} written to OAUTH_KV (env=${envName})`);
   saveState(envName, { username });
@@ -630,12 +621,12 @@ async function step6_bootstrap(
   }
 
   // WizardLocalTokenMint (M7): reuse the production issueToken over a
-  // wrangler --remote KV adapter. HMAC + three-key layout stay single-sourced
+  // cf KV adapter. HMAC + three-key layout stay single-sourced
   // in src/auth/api-token.ts — no local re-implementation to drift.
-  const adapter = makeWranglerKv(
+  const adapter = makeCfKv(
     envName,
-    (args) => wrangler(args, { capture: true }),
-    (key) => info(`writing ${key} (--remote)`)
+    (args, stdin) => cf(args, { capture: true, stdin }),
+    (key) => info(`writing ${key}`)
   );
   const mintEnv = { OAUTH_KV: adapter, HMAC_PEPPER: pepper } as unknown as Env;
 
@@ -649,7 +640,7 @@ async function step6_bootstrap(
     if (e instanceof KVWriteError) {
       fail(
         `local mint failed writing to KV: ${e.message}\n` +
-          "  Fix wrangler auth/network and re-run the wizard with --resume; a fresh token will be minted."
+          "  Fix cf auth/network and re-run the wizard with --resume; a fresh token will be minted."
       );
     }
     throw e;

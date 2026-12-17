@@ -124,7 +124,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build worker bundle (dry-run)
+      - name: Build worker bundle
         run: bun run test:integration:build
 
       - name: Run integration tests

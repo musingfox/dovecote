@@ -28,7 +28,7 @@ import {
   isValidInstanceId,
   serializeChannelRecord,
 } from "../src/channels/utils.js";
-import { makeWranglerKv, type WranglerRunner } from "./lib/wrangler-kv.js";
+import { makeCfKv, type CfRunner } from "./lib/cf-kv.js";
 
 export type Service = "telegram" | "discord";
 
@@ -98,12 +98,12 @@ function flagValue(argv: string[], name: string): string | undefined {
 
 /**
  * Drive the whole command in-process and return the exit code. Never calls
- * `process.exit` and never spawns anything itself — every wrangler invocation
+ * `process.exit` and never spawns anything itself — every cf invocation
  * goes through the injected runner, so tests can record it.
  */
 export async function runChannelAdd(
   argv: string[],
-  runner: WranglerRunner,
+  runner: CfRunner,
   io: AddIo,
 ): Promise<number> {
   const out = io.out ?? ((msg: string) => process.stdout.write(msg + "\n"));
@@ -172,7 +172,7 @@ export async function runChannelAdd(
     return 1;
   }
 
-  const kv = makeWranglerKv(envName, runner);
+  const kv = makeCfKv(envName, runner);
 
   let existing: string | null;
   try {
@@ -202,9 +202,10 @@ export async function runChannelAdd(
   return 0;
 }
 
-const wranglerRunner: WranglerRunner = (args) => {
-  const res = spawnSync("wrangler", args, {
-    stdio: ["inherit", "pipe", "pipe"],
+const cfRunner: CfRunner = (args, input) => {
+  const res = spawnSync("cf", args, {
+    input,
+    stdio: ["pipe", "pipe", "pipe"],
     encoding: "utf8",
   });
   return {
@@ -216,7 +217,7 @@ const wranglerRunner: WranglerRunner = (args) => {
 
 if (import.meta.main) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const code = await runChannelAdd(process.argv.slice(2), wranglerRunner, {
+  const code = await runChannelAdd(process.argv.slice(2), cfRunner, {
     ask: async (prompt) => (await rl.question(`${prompt} `)).trim(),
   });
   rl.close();

@@ -119,7 +119,7 @@ test("T5: setup-worker-vars.sh puts no channel secret", () => {
   );
   const secretPuts = script
     .split("\n")
-    .filter((line) => line.includes("wrangler secret put"))
+    .filter((line) => line.includes("secrets bulk-edit") || line.includes("put_secret "))
     .filter((line) => NEEDLES.some((needle) => line.includes(needle)));
   expect(secretPuts).toEqual([]);
 });
