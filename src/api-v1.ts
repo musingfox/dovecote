@@ -23,6 +23,7 @@ import {
   deleteTokenEntries as _deleteTokenEntries,
   listUserTokens as _listUserTokens,
   listAllTokens as _listAllTokens,
+  OIDC_TOKEN_TTL_SECONDS,
   type IssueResult,
   type RevokeResult,
   type TokenMetadata as ApiTokenMetadata,
@@ -500,6 +501,22 @@ export function createV1App(services: V1Services) {
       return c.json(
         { error: "not_found", error_description: "Token not found" },
         404
+      );
+    }
+
+    if (oldMeta.expiresAt - oldMeta.createdAt <= OIDC_TOKEN_TTL_SECONDS * 1000) {
+      writeAudit(env, ctx, {
+        event: "token.issue",
+        ok: false,
+        reason: "not_renewable",
+        tokenId,
+        authMethod: auth.authMethod,
+        ip,
+        scope,
+      });
+      return c.json(
+        { error: "forbidden", error_description: "Tokens from an OIDC exchange cannot be renewed" },
+        403
       );
     }
 

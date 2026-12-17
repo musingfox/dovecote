@@ -20,6 +20,7 @@ import {
 } from "./contracts/tokens.js";
 import {
   KVWriteError,
+  OIDC_TOKEN_TTL_SECONDS,
   type IssueResult,
 } from "./auth/api-token.js";
 import type { RateLimitResult } from "./auth/rate-limit.js";
@@ -42,9 +43,6 @@ import * as jose from "jose";
 
 const GH_ISSUER = "https://token.actions.githubusercontent.com";
 const GH_JWKS_URI = "https://token.actions.githubusercontent.com/.well-known/jwks";
-
-/** Server-enforced TTL cap for GitHub Actions tokens (15 minutes). */
-const GH_TOKEN_TTL_CAP = 900;
 
 export type GithubOidcServices = {
   issueToken: (
@@ -268,7 +266,7 @@ export function createAuthGithubOidcApp(services: GithubOidcServices) {
 
     // --- 8. Issue token: server-enforced TTL cap = 900s ---
     // Client-supplied expiresIn is ignored/truncated; always use cap.
-    const ttlSeconds = GH_TOKEN_TTL_CAP;
+    const ttlSeconds = OIDC_TOKEN_TTL_SECONDS;
     const scopes = ["dovecote:notify"];
     return issueTokenFlow(c, {
       env,

@@ -114,7 +114,7 @@ Both tools require the `dovecote:notify` scope.
 | `GET /v1/channels` | `dvct_*` | List channels |
 | `GET /v1/auth/whoami` | `dvct_*` | Show the caller's identity and scopes |
 | `GET` / `POST /v1/tokens` | `dvct_*` | List or mint API tokens |
-| `POST /v1/tokens/:tokenId/renew` | `dvct_*` | Renew a token |
+| `POST /v1/tokens/:tokenId/renew` | `dvct_*` | Renew a token (tokens from an OIDC exchange are refused) |
 | `DELETE /v1/tokens/:tokenId` | `dvct_*` | Revoke a token |
 | `POST /v1/auth/github-oidc` | GitHub OIDC `id_token` | Trade a GitHub Actions identity for a short-lived `dvct_*` token |
 

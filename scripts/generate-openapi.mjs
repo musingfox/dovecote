@@ -222,7 +222,7 @@ registry.registerPath({
   method: "post",
   path: "/v1/tokens/{tokenId}/renew",
   description:
-    "Renew a dvct_* token. Self-renew (own tokenId) requires no admin scope; admin can renew any tokenId.",
+    "Renew a dvct_* token. Self-renew (own tokenId) requires no admin scope; admin can renew any tokenId. Tokens from an OIDC exchange cannot be renewed (403).",
   request: {
     params: z.object({ tokenId: tokenIdPathSchema }),
     body: { content: { "application/json": { schema: tokenRenewRequestOpenapiSchema } } },

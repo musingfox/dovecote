@@ -114,7 +114,7 @@ dovecote notify telegram-ops --text "hello from dovecote"
 | `GET /v1/channels` | `dvct_*` | 列出頻道 |
 | `GET /v1/auth/whoami` | `dvct_*` | 顯示呼叫者的身分與 scope |
 | `GET` / `POST /v1/tokens` | `dvct_*` | 列出或簽發 API token |
-| `POST /v1/tokens/:tokenId/renew` | `dvct_*` | 續期 token |
+| `POST /v1/tokens/:tokenId/renew` | `dvct_*` | 續期 token（OIDC 換來的 token 會被拒絕） |
 | `DELETE /v1/tokens/:tokenId` | `dvct_*` | 撤銷 token |
 | `POST /v1/auth/github-oidc` | GitHub OIDC `id_token` | 用 GitHub Actions 身分換短效的 `dvct_*` token |
 

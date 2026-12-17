@@ -966,7 +966,7 @@
     },
     "/v1/tokens/{tokenId}/renew": {
       "post": {
-        "description": "Renew a dvct_* token. Self-renew (own tokenId) requires no admin scope; admin can renew any tokenId.",
+        "description": "Renew a dvct_* token. Self-renew (own tokenId) requires no admin scope; admin can renew any tokenId. Tokens from an OIDC exchange cannot be renewed (403).",
         "parameters": [
           {
             "schema": {
