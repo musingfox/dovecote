@@ -124,7 +124,7 @@ dovecote notify telegram-ops --text "hello from dovecote"
 
 [`openapi.json`](./openapi.json) 收錄上表所有端點的 schema，用 `bun run openapi:gen` 重新產生。worker 設好 `GITHUB_OIDC_EXPECTED_AUD` 與 `GITHUB_OIDC_ALLOWED_OWNER` 之前，GitHub OIDC 端點會回 503。
 
-Cloudflare 端點要設好 `CLOUDFLARE_OIDC_ACCOUNT_ID`、`CLOUDFLARE_OIDC_ALLOWED_WORKERS`（逗號分隔的 Worker ID）與 `CLOUDFLARE_OIDC_EXPECTED_AUD`，否則回 503。audience 請用該部署自己的網址，呼叫端 Worker 的 `oidc_tokens` binding 也設成同一個值，這樣發給 staging 的 JWT 就不能拿到正式環境使用。Worker 以 POST 送出 `{"id_token": "<JWT>"}`。Cloudflare 建議把這個 binding 放在獨立的 gateway Worker，由其他 Worker 透過 service binding 呼叫。
+Cloudflare 端點要設好 `CLOUDFLARE_OIDC_ACCOUNT_ID`、`CLOUDFLARE_OIDC_ALLOWED_WORKERS`（逗號分隔的 Worker ID）與 `CLOUDFLARE_OIDC_EXPECTED_AUD`，否則回 503。audience 請用該部署自己的網址，呼叫端 Worker 的 `oidc_tokens` binding 也設成同一個值，這樣發給 staging 的 JWT 就不能拿到正式環境使用。Worker 以 POST 送出 `{"id_token": "<JWT>"}`。Cloudflare 建議把這個 binding 放在獨立的 gateway Worker，由其他 Worker 透過 service binding 呼叫；`gateway/` 就是這個 Worker，名稱是 `dovecote-ntfy`。呼叫端用 `bindings.worker({ worker: "dovecote-ntfy" })` 綁定它，再呼叫 `await env.NTFY.notify({ channel, text })`。在 `gateway/` 執行 `bunx cf deploy --mode <staging|production>` 部署，並把部署印出的 Worker ID 填進 `CLOUDFLARE_OIDC_ALLOWED_WORKERS`。
 
 ## CLI
 

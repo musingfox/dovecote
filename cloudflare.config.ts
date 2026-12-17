@@ -27,6 +27,10 @@ export default defineConfig((ctx) => {
 					workersDev: true,
 					env: {
 						OAUTH_KV: bindings.kv({ id: "869f4dd5df204c97842095366bf169e1" }),
+						CLOUDFLARE_OIDC_ACCOUNT_ID: bindings.text("5fd9201af9d4263d95b2e64dbe98b3d5"),
+						// dovecote-ntfy-staging (gateway/)
+						CLOUDFLARE_OIDC_ALLOWED_WORKERS: bindings.text("4ffdc13a71994c38844ab6e5119c20de"),
+						CLOUDFLARE_OIDC_EXPECTED_AUD: bindings.text("https://dovecote-staging.nick12703990.workers.dev"),
 					},
 				},
 			};
@@ -41,6 +45,10 @@ export default defineConfig((ctx) => {
 					env: {
 						GITHUB_OIDC_EXPECTED_AUD: bindings.text("dovecote"),
 						GITHUB_OIDC_ALLOWED_OWNER: bindings.text("musingfox"),
+						CLOUDFLARE_OIDC_ACCOUNT_ID: bindings.text("5fd9201af9d4263d95b2e64dbe98b3d5"),
+						// dovecote-ntfy (gateway/)
+						CLOUDFLARE_OIDC_ALLOWED_WORKERS: bindings.text("e934d0d608854d31971e58dd676f925b"),
+						CLOUDFLARE_OIDC_EXPECTED_AUD: bindings.text("https://dovecote.musingfox.me"),
 						OAUTH_KV: bindings.kv({ id: "371678f8ea88456eb1bf37b13fe265a7" }),
 					},
 				},
