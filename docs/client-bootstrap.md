@@ -5,7 +5,7 @@ This document describes the Standard Operating Procedure for creating OAuth clie
 ## Prerequisites
 
 - Admin token (`ADMIN_REVOKE_TOKEN`) must be set in the environment
-- Access to Cloudflare Workers secrets management (via `bunx wrangler`)
+- Access to Cloudflare Workers secrets management (via `bunx cf`)
 - Production deployment URL
 
 ## Procedure
@@ -15,10 +15,9 @@ This document describes the Standard Operating Procedure for creating OAuth clie
 Set the feature flag to enable the bootstrap endpoint:
 
 ```bash
-bunx wrangler secret put ENABLE_CLIENT_BOOTSTRAP
+echo '{"secrets":{"ENABLE_CLIENT_BOOTSTRAP":{"type":"secret_text","text":"1"}}}' \
+  | bunx cf workers secrets bulk-edit --worker dovecote --file /dev/stdin
 ```
-
-When prompted, enter: `1`
 
 ### Step 2: Create OAuth Client
 
@@ -49,7 +48,7 @@ curl -X POST https://<your-deployment-url>/admin/bootstrap-client \
 Immediately delete the feature flag to disable the endpoint:
 
 ```bash
-bunx wrangler secret delete ENABLE_CLIENT_BOOTSTRAP
+bunx cf workers secrets delete ENABLE_CLIENT_BOOTSTRAP --worker dovecote
 ```
 
 ### Step 4: Verify Security

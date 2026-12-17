@@ -12,14 +12,14 @@ Before deploying to production:
    ```
    Ensure all tests pass.
 
-2. **Verify Wrangler authentication**:
+2. **Verify cf authentication**:
    ```bash
-   bunx wrangler whoami
+   bunx cf auth whoami
    ```
    Confirm you're authenticated with the correct Cloudflare account.
 
 3. **Review secrets configuration**:
-   Ensure all required secrets are set via `bunx wrangler secret put`:
+   Ensure all required secrets are set (`bunx cf workers secrets list --worker dovecote`; write them with `bun run deploy:secrets`):
    - `HMAC_PEPPER`
    - `ADMIN_REVOKE_TOKEN`
 
@@ -40,7 +40,7 @@ exchanges a GitHub Actions OIDC id_token via `/v1/auth/github-oidc`.
 ### 1. First token — setup wizard
 
 `bun run setup` mints the first token locally (step 6): it reuses the
-server's `issueToken` over a `wrangler kv key put --remote` adapter, writes
+server's `issueToken` over a `cf kv keys put` adapter, writes
 the three KV index keys (`apitoken:`, `apitoken_hash:`, `apitoken_user:`),
 and saves the token to `~/.config/dovecote/config.json`. The scope prompt
 defaults to `dovecote:notify,dovecote:admin` so the bootstrap token can call
@@ -73,8 +73,8 @@ Username charset: lowercase letters, digits, `_`, `-`, 1–64 chars.
 ### 5. Retired secrets (safe to delete)
 
 Secrets belonging to auth mechanisms removed in M1 are no longer read by
-the worker. List them with `bunx wrangler secret list` and delete any that are
-not in the required set above (`bunx wrangler secret delete <name>`).
+the worker. List them with `bunx cf workers secrets list --worker dovecote` and delete any that are
+not in the required set above (`bunx cf workers secrets delete <name> --worker dovecote`).
 
 One exception this blanket rule would otherwise sweep up:
 
@@ -93,13 +93,15 @@ this flip-switch deployment sequence:
 
 1. **Enable bootstrap endpoint**:
    ```bash
-   bunx wrangler secret put ENABLE_CLIENT_BOOTSTRAP
-   # Enter value: 1
+   echo '{"secrets":{"ENABLE_CLIENT_BOOTSTRAP":{"type":"secret_text","text":"1"}}}' \
+     | bunx cf workers secrets bulk-edit --worker dovecote --file /dev/stdin
    ```
+
+   `bulk-edit` deploys a new Worker version with the secret at once.
 
 2. **Deploy with bootstrap enabled**:
    ```bash
-   bunx wrangler deploy
+   bunx cf deploy
    ```
 
 3. **Provision the OAuth client** (set `$ADMIN_TOKEN` to the `ADMIN_REVOKE_TOKEN` value first):
@@ -118,12 +120,12 @@ this flip-switch deployment sequence:
 
 4. **Disable bootstrap endpoint**:
    ```bash
-   bunx wrangler secret delete ENABLE_CLIENT_BOOTSTRAP
+   bunx cf workers secrets delete ENABLE_CLIENT_BOOTSTRAP --worker dovecote
    ```
 
 5. **Deploy with bootstrap disabled**:
    ```bash
-   bunx wrangler deploy
+   bunx cf deploy
    ```
 
 6. **Run smoke tests** (see [Smoke Test Verification](#smoke-test-verification) below).
@@ -154,35 +156,35 @@ Note: the full-flow tests (C5, C6) only run in local mode with MockKV.
 
 ### Real-Time Logs
 
-Workers Logs is enabled in every environment (`[observability]` in
-`wrangler.toml`), so the audit lines the worker prints can be queried in the
+Workers Logs is enabled in every environment (`observability` in
+`cloudflare.config.ts`), so the audit lines the worker prints can be queried in the
 Cloudflare dashboard after the fact. Every send writes a `notify.send` audit
 record with the sending token's `tokenId` and `label`.
 
 Stream live Worker logs during traffic:
 
 ```bash
-bunx wrangler tail
+bunx cf observability tail --worker dovecote
 ```
 
-For structured JSON output:
-
-```bash
-bunx wrangler tail --format=json
-```
+The output is newline-delimited JSON, so it pipes straight into `jq`. For
+staging, use `--worker dovecote-staging`.
 
 ### Audit Trail Inspection
+
+The commands below take the `OAUTH_KV` namespace id from
+`cloudflare.config.ts` (`$NAMESPACE_ID`).
 
 List all audit events in KV:
 
 ```bash
-bunx wrangler kv key list --binding OAUTH_KV --prefix "audit:" --remote
+bunx cf kv keys list --namespace-id "$NAMESPACE_ID" --prefix "audit:"
 ```
 
 Retrieve a specific audit entry:
 
 ```bash
-bunx wrangler kv key get --binding OAUTH_KV --remote "audit:1714320000:abc-def-123"
+bunx cf kv keys get "audit:1714320000:abc-def-123" --namespace-id "$NAMESPACE_ID" --text
 ```
 
 ## 30-Day Rolling Baseline Metrics (DP5)
@@ -195,7 +197,7 @@ Measure daily audit event creation rate:
 
 ```bash
 # Count total audit entries
-bunx wrangler kv key list --binding OAUTH_KV --prefix "audit:" --remote | jq '. | length'
+bunx cf kv keys list --namespace-id "$NAMESPACE_ID" --prefix "audit:" | jq '. | length'
 
 # Divide by days since deployment to get avg daily rate
 ```
@@ -204,10 +206,10 @@ Typical baseline for single-user setup: 5-20 events/day (varies by MCP tool usag
 
 ### 2. Rate Limit Triggers
 
-Identify rate-limited requests via `bunx wrangler tail`:
+Identify rate-limited requests via `bunx cf observability tail`:
 
 ```bash
-bunx wrangler tail --format=json | jq 'select(tostring | contains("rate_limited"))'
+bunx cf observability tail --worker dovecote | jq 'select(tostring | contains("rate_limited"))'
 ```
 
 Or inspect the audit trail for `reason: "rate_limited"` in `notify.send`,
@@ -218,7 +220,7 @@ Expected baseline: 0 triggers under normal operation.
 ### 3. Token Refresh Rotation Failures
 
 No structured metric exists. Inspect token-related errors with
-`bunx wrangler tail` or Workers Logs. A refresh refused because the grant's
+`bunx cf observability tail --worker dovecote` or Workers Logs. A refresh refused because the grant's
 `dvct_*` token was revoked or expired returns `invalid_grant`.
 
 ## Channel Cutover: worker secrets to KV records
@@ -233,7 +235,7 @@ cutover, run once per environment.
 > out. `test/removal/channel-env-surface.test.ts` scans every tracked file for
 > them and fails the build, so no document can re-teach an operator to write a
 > dead variable back into production. Get the exact names from
-> `bunx wrangler secret list`.
+> `bunx cf workers secrets list --worker dovecote`.
 
 ### Order of operations (do not reorder)
 
@@ -243,7 +245,7 @@ worker must be able to read channels from KV **before** the secrets go away.
 Deploying the KV-reading worker first, or deleting the secrets first, opens a
 window in which the worker has no channels at all and every notification fails.
 
-1. **Recover the current channel config.** Wrangler cannot read a secret back,
+1. **Recover the current channel config.** `cf` cannot read a secret back,
    so take the JSON from wherever it was originally authored (password manager,
    provisioning script, local `.env`) and save it as `backup.json`:
 
@@ -266,7 +268,7 @@ window in which the worker has no channels at all and every notification fails.
    ```
 
    Fix every reported record before continuing. Note the limit of the
-   all-or-nothing promise: it covers *validation*, not *transport*. If wrangler
+   all-or-nothing promise: it covers *validation*, not *transport*. If `cf`
    fails partway through the real run, earlier keys stay written; re-running is
    safe and converges, because every write is an unconditional put.
 
@@ -279,18 +281,18 @@ window in which the worker has no channels at all and every notification fails.
 4. **Read the records back before touching the deployment.**
 
    ```bash
-   bunx wrangler kv key list --binding OAUTH_KV --prefix channel: --remote --env staging
+   bunx cf kv keys list --namespace-id "$STAGING_NAMESPACE_ID" --prefix channel:
    ```
 
-   `--remote` is mandatory on wrangler 4.x. Without it you are inspecting a
-   local cache and verifying nothing. Expect exactly one
+   Take `$STAGING_NAMESPACE_ID` from `cloudflare.config.ts`; the namespace is
+   addressed by id, so this reads the deployed namespace. Expect exactly one
    `channel:<service>-<id>` key per channel. Do not proceed until this list is
    correct — this is the last checkpoint before the deployment changes.
 
 5. **Deploy the worker that reads KV.**
 
    ```bash
-   bunx wrangler deploy --env staging
+   bunx cf deploy --mode staging
    ```
 
 6. **Verify through the live read path.** Only this step proves the deployed
@@ -304,7 +306,7 @@ window in which the worker has no channels at all and every notification fails.
    with its own key is skipped rather than failing the call, so a channel
    *missing* here means a bad record, not an empty namespace. The reason is
    logged by the worker instead of being returned to the CLI — run
-   `bunx wrangler tail --env staging` while repeating the call to see which record
+   `bunx cf observability tail --worker dovecote-staging` while repeating the call to see which record
    was rejected and why (`invalid JSON`, a parse error, or
    `record id '<id>' does not match its key`). Send one probe before moving on:
 
@@ -315,8 +317,8 @@ window in which the worker has no channels at all and every notification fails.
 7. **Only now, delete the legacy secrets.**
 
    ```bash
-   bunx wrangler secret list --env staging            # the two names ending in _INSTANCES
-   bunx wrangler secret delete <NAME> --env staging   # once per name
+   bunx cf workers secrets list --worker dovecote-staging                 # the two names ending in _INSTANCES
+   bunx cf workers secrets delete <NAME> --worker dovecote-staging        # once per name
    ```
 
 8. **Repeat 1-7 for `production`.** `channel:migrate` has no default
@@ -365,7 +367,7 @@ not an oversight. Anyone holding a Cloudflare API token that can read the
 `OAUTH_KV` namespace can retrieve a live bot token:
 
 ```bash
-bunx wrangler kv key get --binding OAUTH_KV --remote --env production "channel:telegram-<id>"
+bunx cf kv keys get "channel:telegram-<id>" --namespace-id "$PRODUCTION_NAMESPACE_ID" --text
 ```
 
 Operate accordingly:
@@ -381,14 +383,13 @@ Operate accordingly:
 - Revoking the Cloudflare token alone is not sufficient: anything already read
   out of KV stays valid until the bot tokens themselves are rotated.
 
-### Credentials pass through process arguments
+### Credentials stay off process arguments
 
-`channel:add`, `channel:migrate` and the setup wizard all write via
-`wrangler kv key put ... <value>`, so the credential is an argument to the
-`wrangler` process. For the duration of that call, any other user on the same
-machine can read it with `ps auxww`. Nothing is echoed to logs or stdout — argv
-is the whole exposure. On a single-operator laptop this is acceptable; on a
-shared host or a CI runner you do not control, run the cutover elsewhere.
+`channel:add`, `channel:migrate` and the setup wizard write via
+`cf kv keys put <key> --namespace-id <id> --file /dev/stdin` and send the
+credential on stdin, so no other user on the machine can read it from `ps`.
+`seed-user.mjs` is the exception: it takes `--password` and `--pepper` as
+arguments, so run it only on a machine you control.
 
 ## Related Documentation
 

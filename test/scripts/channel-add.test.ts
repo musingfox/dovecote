@@ -2,32 +2,34 @@
  * ChannelAddWritesKvRecord contract tests.
  *
  * `buildChannelWrite` is the pure core; `runChannelAdd` is driven in-process
- * with scripted answers and a recording runner, so every wrangler argv the
+ * with scripted answers and a recording runner, so every cf argv the
  * command would emit is asserted without spawning anything.
  */
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { buildChannelWrite, runChannelAdd, type AddIo } from "../../scripts/channel-add.js";
-import type { WranglerRunner, WranglerRunResult } from "../../scripts/lib/wrangler-kv.js";
+import type { CfRunner, CfRunResult } from "../../scripts/lib/cf-kv.js";
 
 const TELEGRAM_RELEASE = '{"service":"telegram","id":"release","botToken":"t","chatId":"c"}';
 
-/** wrangler's shape for "this key does not exist" (see isKvKeyNotFound). */
-const KEY_ABSENT: WranglerRunResult = {
+/** cf's shape for "this key does not exist" (see isKvKeyNotFound). */
+const KEY_ABSENT: CfRunResult = {
   code: 1,
-  stderr: "Failed to fetch https://api.cloudflare.com/... - 404: Not Found);",
+  stderr: "Cloudflare API error [10009]: key not found (404 Not Found)",
 };
 
 function recordingRunner(
-  getResult: WranglerRunResult = KEY_ABSENT,
-): { runner: WranglerRunner; calls: string[][] } {
+  getResult: CfRunResult = KEY_ABSENT,
+): { runner: CfRunner; calls: string[][]; inputs: (string | undefined)[] } {
   const calls: string[][] = [];
-  const runner: WranglerRunner = (args) => {
+  const inputs: (string | undefined)[] = [];
+  const runner: CfRunner = (args, input) => {
     calls.push(args);
+    inputs.push(input);
     if (args.includes("get")) return getResult;
     return { code: 0 };
   };
-  return { runner, calls };
+  return { runner, calls, inputs };
 }
 
 function scriptedIo(answers: string[]): {
@@ -100,12 +102,11 @@ test("ChannelAddWritesKvRecord T5: --force overwrites the existing channel with 
   expect(code).toBe(0);
   const puts = calls.filter((argv) => argv.includes("put"));
   expect(puts).toHaveLength(1);
-  expect(puts[0]![6]).toBe("channel:telegram-release");
-  expect(puts[0]![7]).toBe(TELEGRAM_RELEASE);
+  expect(puts[0]![3]).toBe("channel:telegram-release");
 });
 
-test("ChannelAddWritesKvRecord T6: a successful run issues one --remote put and touches no secret", async () => {
-  const { runner, calls } = recordingRunner();
+test("ChannelAddWritesKvRecord T6: a successful run issues one namespace-addressed put with the record on stdin and touches no secret", async () => {
+  const { runner, calls, inputs } = recordingRunner();
   const h = scriptedIo(TELEGRAM_ANSWERS);
   const code = await runChannelAdd(["--env", "production", "--force"], runner, {
     ...h.io,
@@ -115,8 +116,18 @@ test("ChannelAddWritesKvRecord T6: a successful run issues one --remote put and 
 
   const puts = calls.filter((argv) => argv.includes("put"));
   expect(puts).toHaveLength(1);
-  expect(puts[0]).toContain("--remote");
-  expect(puts[0]!.join(" ")).toContain("--env production");
+  expect(puts[0]).toEqual([
+    "kv",
+    "keys",
+    "put",
+    "channel:telegram-release",
+    "--namespace-id",
+    "371678f8ea88456eb1bf37b13fe265a7",
+    "--file",
+    "/dev/stdin",
+  ]);
+  expect(inputs[calls.indexOf(puts[0]!)]).toBe(TELEGRAM_RELEASE);
+  expect(calls.flat()).not.toContain(TELEGRAM_RELEASE);
   expect(calls.filter((argv) => argv.some((a) => a.includes("secret")))).toHaveLength(0);
 });
 
@@ -168,14 +179,14 @@ test("ChannelAddWritesKvRecord: production without typing 'production' writes no
 });
 
 test("ChannelAddWritesKvRecord: a discord run writes the discord record and prints the notify hint", async () => {
-  const { runner, calls } = recordingRunner();
+  const { runner, calls, inputs } = recordingRunner();
   const h = scriptedIo(["Discord", "ops", "https://discord.com/api/webhooks/1/t"]);
   const code = await runChannelAdd(["--env", "staging"], runner, h.io);
   expect(code).toBe(0);
   const puts = calls.filter((argv) => argv.includes("put"));
   expect(puts).toHaveLength(1);
-  expect(puts[0]![6]).toBe("channel:discord-ops");
-  expect(puts[0]![7]).toBe('{"service":"discord","id":"ops","webhookUrl":"https://discord.com/api/webhooks/1/t"}');
+  expect(puts[0]![3]).toBe("channel:discord-ops");
+  expect(inputs[calls.indexOf(puts[0]!)]).toBe('{"service":"discord","id":"ops","webhookUrl":"https://discord.com/api/webhooks/1/t"}');
   expect(h.out.join("\n")).toContain("dovecote notify discord-ops");
 });
 
@@ -192,7 +203,7 @@ test("ChannelAddWritesKvRecord: an invalid instance id is re-prompted, not fatal
   const h = scriptedIo(["telegram", "bad--id", "release", "t", "c"]);
   expect(await runChannelAdd(["--env", "staging"], runner, h.io)).toBe(0);
   expect(h.out.join("\n")).toContain("invalid id 'bad--id'");
-  expect(calls.filter((argv) => argv.includes("put"))[0]![6]).toBe("channel:telegram-release");
+  expect(calls.filter((argv) => argv.includes("put"))[0]![3]).toBe("channel:telegram-release");
 });
 
 test("ChannelAddWritesKvRecord: an empty credential is refused with the bare reason and no write", async () => {
@@ -211,9 +222,9 @@ test("ChannelAddWritesKvRecord: a failing existence check aborts before writing"
   expect(h.err.join("\n")).toContain("channel:telegram-release");
 });
 
-test("ChannelAddWritesKvRecord: a failing put surfaces the wrangler error and exits 1", async () => {
+test("ChannelAddWritesKvRecord: a failing put surfaces the cf error and exits 1", async () => {
   const calls: string[][] = [];
-  const runner: WranglerRunner = (args) => {
+  const runner: CfRunner = (args) => {
     calls.push(args);
     if (args.includes("get")) return KEY_ABSENT;
     return { code: 1, stderr: "boom" };

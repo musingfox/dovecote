@@ -4,8 +4,14 @@ import { pbkdf2Sync } from "node:crypto";
 
 const SCRIPT = "scripts/seed-user.mjs";
 
-async function runScript(args: string[]): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  const res = await $`node ${SCRIPT} ${args}`.nothrow().quiet();
+const NAMESPACE_ID = "0123456789abcdef0123456789abcdef";
+
+async function runScript(
+  args: string[],
+  withNamespace = true,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const full = withNamespace ? [...args, "--namespace-id", NAMESPACE_ID] : args;
+  const res = await $`node ${SCRIPT} ${full}`.nothrow().quiet();
   return {
     stdout: res.stdout.toString(),
     stderr: res.stderr.toString(),
@@ -13,7 +19,7 @@ async function runScript(args: string[]): Promise<{ stdout: string; stderr: stri
   };
 }
 
-test("seed-user: full args produces wrangler kv key put with valid record", async () => {
+test("seed-user: full args produces a cf kv keys put with the record on stdin", async () => {
   const result = await runScript([
     "--username", "alice",
     "--password", "hunter2",
@@ -22,8 +28,11 @@ test("seed-user: full args produces wrangler kv key put with valid record", asyn
   ]);
 
   expect(result.exitCode).toBe(0);
-  expect(result.stdout).toContain("wrangler kv key put");
+  expect(result.stdout).toContain("cf kv keys put");
   expect(result.stdout).toContain('"user:alice"');
+  expect(result.stdout).toContain(`--namespace-id "${NAMESPACE_ID}"`);
+  expect(result.stdout).toContain("--file /dev/stdin");
+  expect(result.stdout).toMatch(/^printf '%s' '\{.*\}' \| cf kv keys put /);
 
   // Extract the JSON payload (everything between single quotes after the key)
   const match = result.stdout.match(/'(\{.*\})'/);
@@ -46,6 +55,15 @@ test("seed-user: missing password → stderr non-empty, exit 1", async () => {
   ]);
   expect(result.exitCode).toBe(1);
   expect(result.stderr.length).toBeGreaterThan(0);
+});
+
+test("seed-user: missing --namespace-id → stderr, exit 1", async () => {
+  const result = await runScript(
+    ["--username", "alice", "--password", "x", "--scopes", "dovecote:notify", "--pepper", "test-pepper"],
+    false,
+  );
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toContain("--namespace-id");
 });
 
 test("seed-user: unsupported scope → stderr, exit 1", async () => {

@@ -2,7 +2,7 @@
  * ChannelMigrateWritesKvRecords contract tests.
  *
  * `planMigration` is the pure core; `runChannelMigrate` is driven in-process
- * with a recording runner so every wrangler argv the command would emit is
+ * with a recording runner so every cf argv the command would emit is
  * asserted without spawning anything.
  */
 import { test, expect } from "bun:test";
@@ -14,15 +14,21 @@ import {
   runChannelMigrate,
   type MigrateIo,
 } from "../../scripts/channel-migrate.js";
-import type { WranglerRunner } from "../../scripts/lib/wrangler-kv.js";
+import type { CfRunner } from "../../scripts/lib/cf-kv.js";
 
-function recordingRunner(): { runner: WranglerRunner; calls: string[][] } {
+function recordingRunner(): {
+  runner: CfRunner;
+  calls: string[][];
+  inputs: (string | undefined)[];
+} {
   const calls: string[][] = [];
-  const runner: WranglerRunner = (args) => {
+  const inputs: (string | undefined)[] = [];
+  const runner: CfRunner = (args, input) => {
     calls.push(args);
+    inputs.push(input);
     return { code: 0 };
   };
-  return { runner, calls };
+  return { runner, calls, inputs };
 }
 
 function io(input: unknown): {
@@ -109,7 +115,7 @@ test("ChannelMigrateWritesKvRecords T5: an empty document plans nothing and the 
   expect(h.out.join("\n")).toContain("nothing to write");
 });
 
-test("ChannelMigrateWritesKvRecords T6: re-running the same input emits the identical wrangler argv sequence", async () => {
+test("ChannelMigrateWritesKvRecords T6: re-running the same input emits the identical cf argv sequence", async () => {
   const input = {
     telegram: [{ id: "default", botToken: "t", chatId: "c" }],
     discord: [{ id: "ops", webhookUrl: "https://discord.com/api/webhooks/1/t" }],
@@ -122,7 +128,30 @@ test("ChannelMigrateWritesKvRecords T6: re-running the same input emits the iden
   expect(await runChannelMigrate(["--env", "staging"], second.runner, io(input).io)).toBe(0);
 
   expect(second.calls).toEqual(first.calls);
+  expect(second.inputs).toEqual(first.inputs);
   expect(first.calls).toHaveLength(2);
+});
+
+test("ChannelMigrateWritesKvRecords: each record travels on stdin to the namespace-addressed put, never in argv", async () => {
+  const { runner, calls, inputs } = recordingRunner();
+  const h = io({ telegram: [{ id: "default", botToken: "t", chatId: "c" }] });
+  expect(await runChannelMigrate(["--env", "production"], runner, {
+    ...h.io,
+    ask: async () => "production",
+  })).toBe(0);
+  expect(calls).toEqual([
+    [
+      "kv",
+      "keys",
+      "put",
+      "channel:telegram-default",
+      "--namespace-id",
+      "371678f8ea88456eb1bf37b13fe265a7",
+      "--file",
+      "/dev/stdin",
+    ],
+  ]);
+  expect(inputs).toEqual([TELEGRAM_DEFAULT]);
 });
 
 test("ChannelMigrateWritesKvRecords T7: --dry-run issues no put at all", async () => {
@@ -166,10 +195,10 @@ test("ChannelMigrateWritesKvRecords T9: every put targets the deployed namespace
   const puts = calls.filter((argv) => argv.includes("put"));
   expect(puts).toHaveLength(2);
   for (const argv of puts) {
-    expect(argv).toContain("--remote");
-    expect(argv.join(" ")).toContain("--env production");
+    expect(argv).toContain("--namespace-id");
+    expect(argv).toContain("371678f8ea88456eb1bf37b13fe265a7");
   }
-  expect(puts.map((argv) => argv[6])).toEqual([
+  expect(puts.map((argv) => argv[3])).toEqual([
     "channel:telegram-default",
     "channel:discord-ops",
   ]);
@@ -290,9 +319,9 @@ test("ChannelMigrateWritesKvRecords: unparseable input JSON exits 1 with no writ
   expect(err.join("\n")).toContain("not valid JSON");
 });
 
-test("ChannelMigrateWritesKvRecords: a wrangler failure names the key it died on and exits 1", async () => {
+test("ChannelMigrateWritesKvRecords: a cf failure names the key it died on and exits 1", async () => {
   const calls: string[][] = [];
-  const runner: WranglerRunner = (args) => {
+  const runner: CfRunner = (args) => {
     calls.push(args);
     return { code: 1, stderr: "boom" };
   };
@@ -310,7 +339,7 @@ test("ChannelMigrateWritesKvRecords: --file reads the document off disk", async 
     JSON.stringify({ telegram: [{ id: "default", botToken: "t", chatId: "c" }] }),
   );
   try {
-    const { runner, calls } = recordingRunner();
+    const { runner, calls, inputs } = recordingRunner();
     const out: string[] = [];
     const code = await runChannelMigrate(["--env", "staging", "--file", file], runner, {
       out: (m) => out.push(m),
@@ -318,8 +347,8 @@ test("ChannelMigrateWritesKvRecords: --file reads the document off disk", async 
     });
     expect(code).toBe(0);
     expect(calls).toHaveLength(1);
-    expect(calls[0]![6]).toBe("channel:telegram-default");
-    expect(calls[0]![7]).toBe(TELEGRAM_DEFAULT);
+    expect(calls[0]![3]).toBe("channel:telegram-default");
+    expect(inputs[0]).toBe(TELEGRAM_DEFAULT);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

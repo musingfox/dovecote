@@ -58,21 +58,21 @@ flowchart LR
 
 HTTP API 是主幹，MCP 是架在上面的一個 adapter。兩條認證路徑都產出同一個 `AuthCtx`，所以 service layer 不知道是哪一種協定呼叫它。決策理由見 [ADR 0001](./docs/decisions/0001-http-api-trunk-and-dual-auth.md)。
 
-**技術棧**：Cloudflare Workers 上的 TypeScript、Hono、`@modelcontextprotocol/sdk`、`@cloudflare/workers-oauth-provider`、`jose`（驗證 OIDC JWT）、zod 搭配 `zod-to-openapi`、Workers KV、Bun（測試與 CLI 執行檔）、Wrangler。
+**技術棧**：Cloudflare Workers 上的 TypeScript、Hono、`@modelcontextprotocol/sdk`、`@cloudflare/workers-oauth-provider`、`jose`（驗證 OIDC JWT）、zod 搭配 `zod-to-openapi`、Workers KV、Bun（測試與 CLI 執行檔）、`cf` CLI。
 
 ## 快速開始
 
-需要 [Bun](https://bun.sh) 與一個 Cloudflare 帳號。Wrangler 會以 dev dependency 安裝。
+需要 [Bun](https://bun.sh) 與一個 Cloudflare 帳號。`cf` CLI 會以 dev dependency 安裝。
 
 ```bash
 git clone https://github.com/musingfox/dovecote.git
 cd dovecote
 bun install
-bunx wrangler login
-bunx wrangler kv namespace create OAUTH_KV
+bunx cf auth login
+bunx cf kv namespaces create --title OAUTH_KV
 ```
 
-把 Wrangler 印出的 namespace id 寫進 `wrangler.toml`，取代最上層 `[[kv_namespaces]]` 與 `[[env.production.kv_namespaces]]` 兩個區塊裡的 `id`。repo 裡提交的 id 屬於 maintainer 的帳號。接著執行設定精靈：
+把 `cf` 印出的 namespace id 寫進 `cloudflare.config.ts`，取代 `staging` 與預設（production）兩份設定裡 `OAUTH_KV` binding 的 `id`。repo 裡提交的 id 屬於 maintainer 的帳號。接著執行設定精靈：
 
 ```bash
 bun run setup -- --env production
@@ -171,9 +171,9 @@ cp -R .claude/skills/dovecote-notify ~/.claude/skills/
 
 第一次部署用精靈就夠了。若要自己逐步執行：
 
-1. **登入**：執行 `bunx wrangler login`，並照[快速開始](#快速開始)建立 KV namespace。
-2. **設定 secret**：執行 `bun run deploy:secrets`。script 會提示輸入 `HMAC_PEPPER`，環境裡有 `ADMIN_REVOKE_TOKEN` 時一併設定，並以 `.dev.vars` 的值作為預設。staging 環境請執行 `WRANGLER_ENV=staging bun run deploy:secrets`。頻道不是 secret，每個頻道是 `OAUTH_KV` 裡的一筆 `channel:<service>-<id>` 記錄。用 `bun run channel:add -- --env production` 新增，或用 `bun run channel:migrate -- --env production --file backup.json` 匯入以 `telegram` 與 `discord` 為 key 的 JSON 物件。
-3. **部署 worker**：執行 `bun run deploy`。production 沒有 `workers.dev` 網址，因為 `wrangler.toml` 設了 `workers_dev = false`：OAuth token 綁定簽發時的網域，只留一個網域，每個 client 就只需要登入一次。請在 Cloudflare dashboard 替 `dovecote` Worker 綁定自訂網域；若想改用 `workers.dev` 網址，就把它設成 `workers_dev = true`。staging 仍保留 `workers.dev` 網址。
+1. **登入**：執行 `bunx cf auth login`，並照[快速開始](#快速開始)建立 KV namespace。
+2. **設定 secret**：執行 `bun run deploy:secrets`。script 會提示輸入 `HMAC_PEPPER`，環境裡有 `ADMIN_REVOKE_TOKEN` 時一併設定，並以 `.dev.vars` 的值作為預設。staging 環境請執行 `CF_MODE=staging bun run deploy:secrets`。頻道不是 secret，每個頻道是 `OAUTH_KV` 裡的一筆 `channel:<service>-<id>` 記錄。用 `bun run channel:add -- --env production` 新增，或用 `bun run channel:migrate -- --env production --file backup.json` 匯入以 `telegram` 與 `discord` 為 key 的 JSON 物件。
+3. **部署 worker**：執行 `bun run deploy`。production 沒有 `workers.dev` 網址，因為 `cloudflare.config.ts` 設了 `workersDev: false`：OAuth token 綁定簽發時的網域，只留一個網域，每個 client 就只需要登入一次。請在 Cloudflare dashboard 替 `dovecote` Worker 綁定自訂網域；若想改用 `workers.dev` 網址，就把它設成 `workersDev: true`。staging 仍保留 `workers.dev` 網址。
 4. **驗證**：執行 `TEST_BASE_URL=https://dovecote.example.com bun run deploy:verify`。smoke tests 會檢查 OAuth metadata、`/register` 是否不存在，以及端點可用性。
 
 若是升級既有部署、頻道還放在 worker secret 裡，請照 [Channel Cutover](./docs/deploy-runbook.md#channel-cutover-worker-secrets-to-kv-records) 的順序做：先部署再 migrate，或先刪舊 secret，都會讓所有頻道消失。客戶端配置與維運細節見 [docs/deploy-runbook.md](./docs/deploy-runbook.md) 與 [docs/client-bootstrap.md](./docs/client-bootstrap.md)。
@@ -183,7 +183,7 @@ cp -R .claude/skills/dovecote-notify ~/.claude/skills/
 ```bash
 bun install
 cp .dev.vars.example .dev.vars   # then set HMAC_PEPPER
-bun run dev                      # wrangler dev
+bun run dev                      # cf dev --mode staging
 bun test                         # unit tests
 bun run typecheck
 ```

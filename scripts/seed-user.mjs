@@ -12,9 +12,10 @@
  *     --password $PASS \
  *     --scopes dovecote:notify,dovecote:admin \
  *     --pepper $HMAC_PEPPER \
- *     [--namespace-id KV_NS_ID]
+ *     --namespace-id KV_NS_ID
  *
- * Output: a single-line wrangler kv key put command, ready to copy-paste.
+ * Output: a single-line `cf kv keys put` command, ready to copy-paste. The
+ * record travels on stdin so it never appears in the cf process arguments.
  */
 import { pbkdf2Sync, randomBytes } from "node:crypto";
 
@@ -73,6 +74,9 @@ if (!scopesRaw || typeof scopesRaw !== "string") {
 if (!pepper || typeof pepper !== "string") {
   die("missing required --pepper");
 }
+if (!namespaceId || typeof namespaceId !== "string") {
+  die("missing required --namespace-id (the OAUTH_KV id in cloudflare.config.ts)");
+}
 
 const scopes = scopesRaw.split(",").map((s) => s.trim()).filter(Boolean);
 if (scopes.length === 0) {
@@ -99,14 +103,6 @@ const record = {
 };
 
 const json = JSON.stringify(record);
-// wrangler 4.x rejects --binding and --namespace-id together. When the caller
-// passes --namespace-id we target the namespace directly; otherwise we resolve
-// the binding via the default wrangler.toml env (caller may append --env <name>).
-const targetFlag = namespaceId
-  ? ` --namespace-id "${namespaceId}"`
-  : " --binding OAUTH_KV";
-// --remote is REQUIRED on wrangler 4.x: `kv key put` defaults to the local
-// miniflare cache. Without it the seed never reaches the deployed worker.
-const cmd = `wrangler kv key put --remote${targetFlag} "user:${username}" '${json}'`;
+const cmd = `printf '%s' '${json}' | cf kv keys put "user:${username}" --namespace-id "${namespaceId}" --file /dev/stdin`;
 
 process.stdout.write(cmd + "\n");

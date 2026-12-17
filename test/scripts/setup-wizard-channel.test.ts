@@ -9,15 +9,21 @@ import {
   collectChannelRecords,
   provisionChannels,
 } from "../../scripts/setup-wizard.js";
-import { makeWranglerKv, type WranglerRunner } from "../../scripts/lib/wrangler-kv.js";
+import { makeCfKv, type CfRunner } from "../../scripts/lib/cf-kv.js";
 
-function recordingRunner(): { runner: WranglerRunner; calls: string[][] } {
+function recordingRunner(): {
+  runner: CfRunner;
+  calls: string[][];
+  inputs: (string | undefined)[];
+} {
   const calls: string[][] = [];
-  const runner: WranglerRunner = (args) => {
+  const inputs: (string | undefined)[] = [];
+  const runner: CfRunner = (args, input) => {
     calls.push(args);
+    inputs.push(input);
     return { code: 0 };
   };
-  return { runner, calls };
+  return { runner, calls, inputs };
 }
 
 test("SetupWizardWritesChannelToKv T1: one telegram answer becomes one canonical channel record", () => {
@@ -41,17 +47,19 @@ test("SetupWizardWritesChannelToKv T3: skipping the step provisions nothing", ()
   expect(collectChannelRecords({})).toEqual([]);
 });
 
-test("SetupWizardWritesChannelToKv T4: provisioning writes one --remote KV put and never touches a secret", async () => {
-  const { runner, calls } = recordingRunner();
+test("SetupWizardWritesChannelToKv T4: provisioning writes one KV put with the record on stdin and never touches a secret", async () => {
+  const { runner, calls, inputs } = recordingRunner();
   const writes = collectChannelRecords({ telegram: { id: "ops", botToken: "t", chatId: "c" } });
-  const ids = await provisionChannels(writes, makeWranglerKv("staging", runner));
+  const ids = await provisionChannels(writes, makeCfKv("staging", runner));
 
   expect(ids).toEqual(["telegram-ops"]);
   expect(calls.filter((argv) => argv.join(" ").includes("secret"))).toHaveLength(0);
   const puts = calls.filter((argv) => argv.includes("put"));
   expect(puts).toHaveLength(1);
-  expect(puts[0]).toContain("--remote");
-  expect(puts[0]![6]).toBe("channel:telegram-ops");
+  expect(puts[0]![3]).toBe("channel:telegram-ops");
+  expect(puts[0]).toContain("--namespace-id");
+  expect(inputs[0]).toBe(writes[0]!.value);
+  expect(calls.flat()).not.toContain(writes[0]!.value);
 });
 
 test("SetupWizardWritesChannelToKv T5: the skip warning points at channel:add and names no env var", () => {
@@ -91,10 +99,10 @@ test("SetupWizardWritesChannelToKv: an id the reader would reject warns instead 
   expect(warnings.join("\n")).toContain("invalid id");
 });
 
-test("SetupWizardWritesChannelToKv: a failing wrangler put surfaces as a rejection, not a silent success", async () => {
-  const runner: WranglerRunner = () => ({ code: 1, stderr: "boom" });
+test("SetupWizardWritesChannelToKv: a failing cf put surfaces as a rejection, not a silent success", async () => {
+  const runner: CfRunner = () => ({ code: 1, stderr: "boom" });
   const writes = collectChannelRecords({ telegram: { id: "ops", botToken: "t", chatId: "c" } });
-  await expect(provisionChannels(writes, makeWranglerKv("staging", runner))).rejects.toThrow(
+  await expect(provisionChannels(writes, makeCfKv("staging", runner))).rejects.toThrow(
     /channel:telegram-ops/
   );
 });

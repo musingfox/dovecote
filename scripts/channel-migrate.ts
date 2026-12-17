@@ -32,7 +32,7 @@ import { spawnSync } from "node:child_process";
 import { discordAdapter } from "../src/channels/discord.js";
 import { telegramAdapter } from "../src/channels/telegram.js";
 import { channelKey, serializeChannelRecord } from "../src/channels/utils.js";
-import { makeWranglerKv, type WranglerRunner } from "./lib/wrangler-kv.js";
+import { makeCfKv, type CfRunner } from "./lib/cf-kv.js";
 
 export interface ChannelWrite {
   key: string;
@@ -179,7 +179,7 @@ function flagValue(argv: string[], name: string): string | undefined {
  */
 export async function runChannelMigrate(
   argv: string[],
-  runner: WranglerRunner,
+  runner: CfRunner,
   io: MigrateIo = {},
 ): Promise<number> {
   const out = io.out ?? ((msg: string) => process.stdout.write(msg + "\n"));
@@ -239,7 +239,7 @@ export async function runChannelMigrate(
     return 0;
   }
 
-  const kv = makeWranglerKv(envName, runner);
+  const kv = makeCfKv(envName, runner);
   for (const write of plan.writes) {
     try {
       await kv.put(write.key, write.value);
@@ -263,9 +263,10 @@ async function readDocument(argv: string[], io: MigrateIo): Promise<string> {
   return await Bun.stdin.text();
 }
 
-const wranglerRunner: WranglerRunner = (args) => {
-  const res = spawnSync("wrangler", args, {
-    stdio: ["inherit", "pipe", "pipe"],
+const cfRunner: CfRunner = (args, input) => {
+  const res = spawnSync("cf", args, {
+    input,
+    stdio: ["pipe", "pipe", "pipe"],
     encoding: "utf8",
   });
   return {
@@ -305,7 +306,7 @@ async function askOnTerminal(prompt: string): Promise<string> {
 
 if (import.meta.main) {
   process.exit(
-    await runChannelMigrate(process.argv.slice(2), wranglerRunner, {
+    await runChannelMigrate(process.argv.slice(2), cfRunner, {
       ask: askOnTerminal,
     }),
   );

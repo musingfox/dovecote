@@ -2,7 +2,7 @@
  * C8: Miniflare OAuth boundary integration test — M1 token-paste form flow.
  *
  * Verifies the full PKCE OAuth flow runs inside a real workerd boundary
- * (wrangler-built bundle loaded by Miniflare):
+ * (cf-built bundle loaded by Miniflare):
  *   bootstrap → GET /authorize (200 form, PKCE hidden fields) →
  *   POST /authorize with a pasted dvct_* token (302 + code) →
  *   token exchange → KV stores the token

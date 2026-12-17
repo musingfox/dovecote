@@ -58,21 +58,21 @@ flowchart LR
 
 The HTTP API is the trunk and MCP is one adapter on top of it. Both auth paths produce the same `AuthCtx`, so the service layer does not know which protocol called it. The reasoning is in [ADR 0001](./docs/decisions/0001-http-api-trunk-and-dual-auth.md).
 
-**Stack:** TypeScript on Cloudflare Workers, Hono, `@modelcontextprotocol/sdk`, `@cloudflare/workers-oauth-provider`, `jose` (OIDC JWT verification), zod with `zod-to-openapi`, Workers KV, Bun (tests and CLI binaries), Wrangler.
+**Stack:** TypeScript on Cloudflare Workers, Hono, `@modelcontextprotocol/sdk`, `@cloudflare/workers-oauth-provider`, `jose` (OIDC JWT verification), zod with `zod-to-openapi`, Workers KV, Bun (tests and CLI binaries), the `cf` CLI.
 
 ## Quick start
 
-You need [Bun](https://bun.sh) and a Cloudflare account. Wrangler is installed as a dev dependency.
+You need [Bun](https://bun.sh) and a Cloudflare account. The `cf` CLI is installed as a dev dependency.
 
 ```bash
 git clone https://github.com/musingfox/dovecote.git
 cd dovecote
 bun install
-bunx wrangler login
-bunx wrangler kv namespace create OAUTH_KV
+bunx cf auth login
+bunx cf kv namespaces create --title OAUTH_KV
 ```
 
-Copy the namespace id that Wrangler prints into `wrangler.toml`, replacing the `id` in both the top-level `[[kv_namespaces]]` block and the `[[env.production.kv_namespaces]]` block. The ids committed in the repo belong to the maintainer's account. Then run the setup wizard:
+Copy the namespace id that `cf` prints into `cloudflare.config.ts`, replacing the `id` in the `OAUTH_KV` binding of both the `staging` and the default (production) config. The ids committed in the repo belong to the maintainer's account. Then run the setup wizard:
 
 ```bash
 bun run setup -- --env production
@@ -171,9 +171,9 @@ The skill ([.claude/skills/dovecote-notify/SKILL.md](./.claude/skills/dovecote-n
 
 The wizard covers a first deployment. To run the steps yourself:
 
-1. **Log in** with `bunx wrangler login`, and create the KV namespace as in [Quick start](#quick-start).
-2. **Set secrets** with `bun run deploy:secrets`. It prompts for `HMAC_PEPPER`, sets `ADMIN_REVOKE_TOKEN` if it is in your environment, and reads defaults from `.dev.vars`. For staging, run `WRANGLER_ENV=staging bun run deploy:secrets`. Channels are not secrets: each one is a `channel:<service>-<id>` record in `OAUTH_KV`. Add one with `bun run channel:add -- --env production`, or import a saved JSON object keyed by `telegram` and `discord` with `bun run channel:migrate -- --env production --file backup.json`.
-3. **Deploy the worker** with `bun run deploy`. Production has no `workers.dev` URL: `wrangler.toml` sets `workers_dev = false` because OAuth tokens are bound to the hostname they were issued on, and one hostname keeps one sign-in per client. Attach a custom domain to the `dovecote` Worker in the Cloudflare dashboard, or set `workers_dev = true` if you want the `workers.dev` URL instead. Staging keeps its `workers.dev` URL.
+1. **Log in** with `bunx cf auth login`, and create the KV namespace as in [Quick start](#quick-start).
+2. **Set secrets** with `bun run deploy:secrets`. It prompts for `HMAC_PEPPER`, sets `ADMIN_REVOKE_TOKEN` if it is in your environment, and reads defaults from `.dev.vars`. For staging, run `CF_MODE=staging bun run deploy:secrets`. Channels are not secrets: each one is a `channel:<service>-<id>` record in `OAUTH_KV`. Add one with `bun run channel:add -- --env production`, or import a saved JSON object keyed by `telegram` and `discord` with `bun run channel:migrate -- --env production --file backup.json`.
+3. **Deploy the worker** with `bun run deploy`. Production has no `workers.dev` URL: `cloudflare.config.ts` sets `workersDev: false` because OAuth tokens are bound to the hostname they were issued on, and one hostname keeps one sign-in per client. Attach a custom domain to the `dovecote` Worker in the Cloudflare dashboard, or set `workersDev: true` if you want the `workers.dev` URL instead. Staging keeps its `workers.dev` URL.
 4. **Verify** with `TEST_BASE_URL=https://dovecote.example.com bun run deploy:verify`. The smoke tests check OAuth metadata, that `/register` does not exist, and endpoint availability.
 
 Upgrading a deployment whose channels still live in worker secrets? Follow [Channel Cutover](./docs/deploy-runbook.md#channel-cutover-worker-secrets-to-kv-records) in order: migrating after you deploy, or deleting the old secrets first, drops every channel. Client provisioning and operations are covered in [docs/deploy-runbook.md](./docs/deploy-runbook.md) and [docs/client-bootstrap.md](./docs/client-bootstrap.md).
@@ -183,7 +183,7 @@ Upgrading a deployment whose channels still live in worker secrets? Follow [Chan
 ```bash
 bun install
 cp .dev.vars.example .dev.vars   # then set HMAC_PEPPER
-bun run dev                      # wrangler dev
+bun run dev                      # cf dev --mode staging
 bun test                         # unit tests
 bun run typecheck
 ```
