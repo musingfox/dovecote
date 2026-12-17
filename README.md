@@ -124,7 +124,7 @@ Both tools require the `dovecote:notify` scope.
 
 [`openapi.json`](./openapi.json) holds the schema for every endpoint above and is regenerated with `bun run openapi:gen`. The GitHub OIDC endpoint returns 503 until the worker has `GITHUB_OIDC_EXPECTED_AUD` and `GITHUB_OIDC_ALLOWED_OWNER` set.
 
-The Cloudflare one returns 503 until `CLOUDFLARE_OIDC_ACCOUNT_ID`, `CLOUDFLARE_OIDC_ALLOWED_WORKERS` (comma-separated Worker IDs) and `CLOUDFLARE_OIDC_EXPECTED_AUD` are set. Use the deployment's own URL as the audience, and give the calling Worker's `oidc_tokens` binding the same value, so a JWT meant for staging is useless in production. The Worker posts `{"id_token": "<JWT>"}`. Cloudflare recommends keeping the binding in a dedicated gateway Worker that the others call over a service binding.
+The Cloudflare one returns 503 until `CLOUDFLARE_OIDC_ACCOUNT_ID`, `CLOUDFLARE_OIDC_ALLOWED_WORKERS` (comma-separated Worker IDs) and `CLOUDFLARE_OIDC_EXPECTED_AUD` are set. Use the deployment's own URL as the audience, and give the calling Worker's `oidc_tokens` binding the same value, so a JWT meant for staging is useless in production. The Worker posts `{"id_token": "<JWT>"}`. Cloudflare recommends keeping the binding in a dedicated gateway Worker that the others call over a service binding; `gateway/` is that Worker, `dovecote-ntfy`. Bind it with `bindings.worker({ worker: "dovecote-ntfy" })` and call `await env.NTFY.notify({ channel, text })`; deploy it with `bunx cf deploy --mode <staging|production>` from `gateway/`, and put the Worker ID that the deploy prints into `CLOUDFLARE_OIDC_ALLOWED_WORKERS`.
 
 ## CLI
 
