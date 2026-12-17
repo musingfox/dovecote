@@ -1,6 +1,6 @@
 /**
- * OIDC issuer-config shapes shared by the L2 GitHub Actions OIDC exchange
- * (src/auth-github-oidc.ts, src/auth/oidc-verify.ts).
+ * OIDC issuer-config shapes shared by the OIDC exchanges
+ * (src/auth-github-oidc.ts, src/auth-cloudflare-oidc.ts, src/auth/oidc-verify.ts).
  *
  * The CF Access RP flow and its issuer-allowlist env parser were removed in
  * M1 (decision L3); only the issuer-config schema and the clock-tolerance
@@ -15,6 +15,8 @@ export const oidcIssuerConfigSchema = z.object({
   jwks_uri: z.string().url(),
   audience: z.string().min(1),
   subClaim: z.string().optional(),
+  /** The one signature algorithm accepted from this issuer. Default RS256. */
+  alg: z.enum(["RS256", "ES256"]).optional(),
 });
 export type OidcIssuerConfig = z.infer<typeof oidcIssuerConfigSchema>;
 

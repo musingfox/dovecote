@@ -19,6 +19,7 @@ import {
   tokenIssueResponseSchema as _tokenIssueResponseSchema,
   tokenRevokeResponseSchema as _tokenRevokeResponseSchema,
   tokenExchangeOidcRequestSchema as _tokenExchangeOidcRequestSchema,
+  tokenExchangeCloudflareOidcRequestSchema as _tokenExchangeCloudflareOidcRequestSchema,
   tokenRenewRequestSchema as _tokenRenewRequestSchema,
   tokenListResponseSchema as _tokenListResponseSchema,
 } from "../src/contracts/tokens.ts";
@@ -61,6 +62,7 @@ const tokenIdPathSchema = z.string().min(1).openapi({
 
 const tokenIssueRequestOpenapiSchema = tokenIssueRequestSchema.openapi("TokenIssueRequest");
 const tokenExchangeOidcRequestOpenapiSchema = _tokenExchangeOidcRequestSchema.openapi("TokenExchangeOidcRequest");
+const tokenExchangeCloudflareOidcRequestOpenapiSchema = _tokenExchangeCloudflareOidcRequestSchema.openapi("TokenExchangeCloudflareOidcRequest");
 const tokenRenewRequestOpenapiSchema = _tokenRenewRequestSchema.openapi("TokenRenewRequest");
 
 const sendResultSchema = _sendResultSchema.openapi("SendResult");
@@ -196,6 +198,25 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: "post",
+  path: "/v1/auth/cloudflare-oidc",
+  description:
+    "Exchange the JWT from a Cloudflare Worker's oidc_tokens binding for a dvct_* runtime token. No Authorization header; the id_token is the credential.",
+  request: {
+    body: { content: { "application/json": { schema: tokenExchangeCloudflareOidcRequestOpenapiSchema } } },
+  },
+  responses: {
+    201: jsonOk(tokenIssueResponseSchema, "Token issued"),
+    400: errorResponse("Invalid JSON body or request body failed zod validation"),
+    401: errorResponse("id_token failed verification"),
+    403: errorResponse("The Worker is not on the allowlist"),
+    429: errorResponse("Rate limit exceeded — Retry-After header indicates retry window"),
+    500: errorResponse("Internal server error"),
+    503: errorResponse("Cloudflare OIDC or HMAC_PEPPER is not configured on this deployment"),
+  },
+});
+
 // OpenApiSurfaceSync: /v1/auth/whoami (new surface after trimming device+general-oidc).
 // Uses 401/500 only (no admin gate, like exchange carve-outs).
 const whoamiResponseSchema = z
@@ -263,6 +284,7 @@ const requiredPaths = [
   "/v1/tokens/{tokenId}",
   "/v1/tokens/{tokenId}/renew",
   "/v1/auth/github-oidc",
+  "/v1/auth/cloudflare-oidc",
   "/v1/auth/whoami",
   "/health",
 ];

@@ -17,6 +17,12 @@ export interface Env {
   GITHUB_OIDC_EXPECTED_AUD?: string;
   /** Allowed GitHub organisation/owner in `repository_owner` claim. Missing → 503. */
   GITHUB_OIDC_ALLOWED_OWNER?: string;
+  /** Cloudflare account whose Workers may exchange an oidc_tokens JWT. Missing → 503. */
+  CLOUDFLARE_OIDC_ACCOUNT_ID?: string;
+  /** Comma-separated Worker IDs allowed to exchange. Missing or blank → 503. */
+  CLOUDFLARE_OIDC_ALLOWED_WORKERS?: string;
+  /** Expected `aud` claim: this deployment's URL. Missing → 503. */
+  CLOUDFLARE_OIDC_EXPECTED_AUD?: string;
 }
 
 export interface ChannelConfig {

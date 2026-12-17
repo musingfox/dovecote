@@ -8,6 +8,7 @@ import { bearerMiddleware } from "./auth/bearer.js";
 import { getHealthResponse } from "./version.js";
 import type { Env } from "./types.js";
 import { createAuthGithubOidcApp } from "./auth-github-oidc.js";
+import { createAuthCloudflareOidcApp } from "./auth-cloudflare-oidc.js";
 import { issueToken, TOKEN_PREFIX, verifyToken } from "./auth/api-token.js";
 import { checkRateLimit } from "./auth/rate-limit.js";
 import { refuseRefreshOfUnboundGrant } from "./auth/refresh-binding.js";
@@ -111,6 +112,7 @@ const authGithubOidcApp = createAuthGithubOidcApp({
   checkRateLimit,
 });
 app.route("/", authGithubOidcApp);
+app.route("/", createAuthCloudflareOidcApp({ issueToken, checkRateLimit }));
 
 app.use("/v1/*", bearerMiddleware);
 

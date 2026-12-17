@@ -64,7 +64,7 @@ type GithubOidcVars = { Bindings: Env };
 // Module-scoped JWKS cache for the GitHub Actions issuer.
 const jwksCache = new Map<string, jose.JWTVerifyGetKey>();
 
-function defaultJwksResolver(cfg: OidcIssuerConfig): jose.JWTVerifyGetKey {
+export function defaultJwksResolver(cfg: OidcIssuerConfig): jose.JWTVerifyGetKey {
   let cached = jwksCache.get(cfg.jwks_uri);
   if (!cached) {
     cached = jose.createRemoteJWKSet(new URL(cfg.jwks_uri));
