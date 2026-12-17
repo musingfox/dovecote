@@ -31,6 +31,11 @@ export const tokenExchangeOidcRequestSchema = z.object({
 });
 export type TokenExchangeOidcRequest = z.infer<typeof tokenExchangeOidcRequestSchema>;
 
+// POST /v1/auth/cloudflare-oidc request body.
+export const tokenExchangeCloudflareOidcRequestSchema = tokenExchangeOidcRequestSchema.pick({
+  id_token: true,
+});
+
 // POST /v1/tokens/:id/renew request body.
 export const tokenRenewRequestSchema = z.object({
   expiresIn: expiresInSchema.optional(),

@@ -385,6 +385,18 @@
           "id_token"
         ]
       },
+      "TokenExchangeCloudflareOidcRequest": {
+        "type": "object",
+        "properties": {
+          "id_token": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id_token"
+        ]
+      },
       "WhoamiResponse": {
         "type": "object",
         "properties": {
@@ -927,6 +939,92 @@
         }
       }
     },
+    "/v1/auth/cloudflare-oidc": {
+      "post": {
+        "description": "Exchange the JWT from a Cloudflare Worker's oidc_tokens binding for a dvct_* runtime token. No Authorization header; the id_token is the credential.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenExchangeCloudflareOidcRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Token issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenIssueResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON body or request body failed zod validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "id_token failed verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Worker is not on the allowlist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded — Retry-After header indicates retry window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Cloudflare OIDC or HMAC_PEPPER is not configured on this deployment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/whoami": {
       "get": {
         "description": "Return the dvct_* bearer identity (userId, scopes, tokenId, expiry).",
@@ -966,7 +1064,7 @@
     },
     "/v1/tokens/{tokenId}/renew": {
       "post": {
-        "description": "Renew a dvct_* token. Self-renew (own tokenId) requires no admin scope; admin can renew any tokenId.",
+        "description": "Renew a dvct_* token. Self-renew (own tokenId) requires no admin scope; admin can renew any tokenId. Tokens from an OIDC exchange cannot be renewed (403).",
         "parameters": [
           {
             "schema": {

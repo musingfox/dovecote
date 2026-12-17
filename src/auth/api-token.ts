@@ -78,6 +78,12 @@ export class KVWriteError extends Error {
 }
 
 /**
+ * Lifetime of a token minted from an OIDC identity. Renewal refuses tokens this
+ * short-lived, so the holder has to prove its identity again instead.
+ */
+export const OIDC_TOKEN_TTL_SECONDS = 900;
+
+/**
  * Metadata stored in KV for each token
  */
 export interface TokenMetadata {

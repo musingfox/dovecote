@@ -98,7 +98,7 @@ export async function verifyOidcIdToken(
     issuer: issuerConfig.issuer,
     audience: issuerConfig.audience,
     clockTolerance: input.clockToleranceSec,
-    algorithms: ["RS256"],
+    algorithms: [issuerConfig.alg ?? "RS256"],
   };
   if (typeof input.nowMs === "number") {
     verifyOptions.currentDate = new Date(input.nowMs);

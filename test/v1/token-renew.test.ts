@@ -149,6 +149,36 @@ test("C-Server-2: non-admin renewing a different tokenId returns 403", async () 
   expect(body.error).toBe("forbidden");
 });
 
+test.each([
+  ["its holder", SELF_AUTH, "tid_self"],
+  ["an admin", ADMIN_AUTH, "tid_oidc"],
+])("a 15-minute OIDC-exchange token cannot be renewed by %s", async (_name, auth, tokenId) => {
+  const createdAt = Date.now();
+  const { app, services } = buildApp(
+    auth,
+    makeServices({
+      getTokenMetadataByTokenId: async () => ({
+        tokenId,
+        userId: "worker-1",
+        scopes: ["dovecote:notify"],
+        hash: "h",
+        createdAt,
+        expiresAt: createdAt + 900_000,
+      }),
+    }),
+  );
+  const res = await app.fetch(
+    new Request(`http://localhost/v1/tokens/${tokenId}/renew`, {
+      method: "POST",
+      body: JSON.stringify({ expiresIn: "90d" }),
+    }),
+    buildEnv(),
+    createExecCtx(),
+  );
+  expect(res.status).toBe(403);
+  expect(services.issueToken).not.toHaveBeenCalled();
+});
+
 test("C-Server-2: admin renewing non-existent tokenId returns 404", async () => {
   const { app } = buildApp(
     ADMIN_AUTH,
