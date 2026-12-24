@@ -10,6 +10,7 @@ import {
 } from "./services/notifications.js";
 import { listChannels as _listChannels } from "./services/channels.js";
 import { ScopeError, NotFoundError, UpstreamError } from "./services/errors.js";
+import { describeFirstIssue } from "./contracts/validation.js";
 import { messageContentSchema } from "./contracts/notifications.js";
 import {
   tokenIssueRequestSchema,
@@ -140,7 +141,7 @@ export function createV1App(services: V1Services) {
     const result = messageContentSchema.safeParse(body.content);
     if (!result.success) {
       recordNotifySend(env, ctx, auth, { ok: false, reason: "invalid_request", channel });
-      const errorMessage = result.error.issues[0]?.message || "Invalid request";
+      const errorMessage = describeFirstIssue(result.error, ["content"]);
       return c.json(
         { error: "invalid_request", error_description: errorMessage },
         400
@@ -389,7 +390,7 @@ export function createV1App(services: V1Services) {
         ip,
         scope,
       });
-      const msg = parsed.error.issues[0]?.message || "Invalid request";
+      const msg = describeFirstIssue(parsed.error);
       return c.json({ error: "invalid_request", error_description: msg }, 400);
     }
     const body = parsed.data;
@@ -478,7 +479,7 @@ export function createV1App(services: V1Services) {
     }
     const parsed = tokenRenewRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      const msg = parsed.error.issues[0]?.message || "Invalid request";
+      const msg = describeFirstIssue(parsed.error);
       return c.json({ error: "invalid_request", error_description: msg }, 400);
     }
     const body = parsed.data;
