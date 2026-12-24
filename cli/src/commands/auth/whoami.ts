@@ -28,7 +28,7 @@ export async function runAuthWhoami(ctx: CmdCtx): Promise<number> {
   let healthOk = true;
   try {
     const res = await client.request({ path: "/health", noAuth: true });
-    if (res.status >= 500) {
+    if (res.status < 200 || res.status >= 300) {
       healthOk = false;
     } else {
       healthBody = res.json<any>();

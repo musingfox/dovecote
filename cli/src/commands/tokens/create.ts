@@ -2,7 +2,7 @@ import type { CmdCtx } from "../../main.ts";
 import { CliError, ExitCode } from "../../exit-codes.ts";
 import { parseCommandArgs } from "../../argv.ts";
 import { readConfig, resolveServerUrl } from "../../config.ts";
-import { createHttpClient } from "../../http.ts";
+import { assertSuccessStatus, createHttpClient } from "../../http.ts";
 
 export async function runTokensCreate(ctx: CmdCtx): Promise<number> {
   const { values } = parseCommandArgs(ctx.argv, {
@@ -71,6 +71,7 @@ export async function runTokensCreate(ctx: CmdCtx): Promise<number> {
     ctx.stderr(`Server error: ${res.status}\n`);
     return ExitCode.UPSTREAM;
   }
+  assertSuccessStatus(res, "tokens create");
   ctx.stdout(res.body + (res.body.endsWith("\n") ? "" : "\n"));
   return ExitCode.OK;
 }

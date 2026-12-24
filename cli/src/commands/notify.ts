@@ -124,6 +124,11 @@ export async function runNotify(ctx: CmdCtx, deps: NotifyDeps = {}): Promise<num
         ctx.stderr(`Channel not found: ${channel}\n`);
         return ExitCode.NOT_FOUND;
       }
+      // A rejected credential will not recover by retrying.
+      if (res.status === 401) {
+        ctx.stderr("Session expired; run `dovecote auth login`\n");
+        return ExitCode.TOKEN_EXPIRED;
+      }
       // 429 with Retry-After → cooperate with server-provided pacing.
       if (res.status === 429 && attempt < retry) {
         const retryAfter = res.headers.get("Retry-After");

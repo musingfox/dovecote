@@ -35,6 +35,23 @@ export const AUTO_RENEW_THRESHOLD_MS = 14 * 24 * 60 * 60 * 1000;
  */
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
+/**
+ * Fallback for statuses a command has no specific handling for: 401 exits as
+ * unauthorized, any other non-2xx as a failed request. Throws a CliError so
+ * main() prints it to stderr and exits with its code; returns on 2xx.
+ * Call it after the command's own handling of 400/403/404/5xx.
+ */
+export function assertSuccessStatus(res: HttpResponse, what: string): void {
+  if (res.status >= 200 && res.status < 300) return;
+  if (res.status === 401) {
+    throw new CliError(
+      ExitCode.TOKEN_EXPIRED,
+      "Session expired; run `dovecote auth login`"
+    );
+  }
+  throw new CliError(ExitCode.UPSTREAM, `${what} failed: HTTP ${res.status}`);
+}
+
 export interface HttpClientDeps {
   /** Server base URL (no trailing slash). */
   serverUrl: string;
