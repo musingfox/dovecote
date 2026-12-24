@@ -65,6 +65,8 @@ export interface HttpClientDeps {
   fetchImpl?: typeof fetch;
   /** Override Date.now (for tests). */
   now?: () => number;
+  /** Per-request timeout in ms when a request sets none (default 30s). Not applied to auto-renew. */
+  defaultTimeoutMs?: number;
 }
 
 /**
@@ -100,7 +102,7 @@ export function createHttpClient(deps: HttpClientDeps) {
     }
 
     const ctrl = new AbortController();
-    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = opts.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     let res: Response;
     try {
