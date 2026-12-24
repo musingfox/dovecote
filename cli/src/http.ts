@@ -14,6 +14,11 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** When true, skip bearer auto-attach + auto-renew. Used for /health. */
   noAuth?: boolean;
+  /**
+   * When true, still attach the bearer but never auto-renew first. Used by the
+   * revoking DELETEs: a renew would replace the token being revoked.
+   */
+  skipRenew?: boolean;
   /** Extra headers to merge in. */
   headers?: Record<string, string>;
 }
@@ -84,7 +89,7 @@ export function createHttpClient(deps: HttpClientDeps) {
 
   async function request(opts: RequestOptions): Promise<HttpResponse> {
     // Auto-renew step (only for config-sourced tokens, not env-sourced).
-    if (!opts.noAuth) {
+    if (!opts.noAuth && !opts.skipRenew) {
       await maybeAutoRenew();
     }
 

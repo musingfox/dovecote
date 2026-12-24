@@ -27,6 +27,7 @@ export async function runTokensRevoke(ctx: CmdCtx): Promise<number> {
     res = await client.request({
       method: "DELETE",
       path: `/v1/tokens/${tokenId}`,
+      skipRenew: true,
     });
   } catch (e) {
     if (e instanceof CliError) {
