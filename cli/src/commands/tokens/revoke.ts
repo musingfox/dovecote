@@ -48,6 +48,18 @@ export async function runTokensRevoke(ctx: CmdCtx): Promise<number> {
   // Must come before the local-config clear: a failed revoke leaves it alone.
   assertSuccessStatus(res, "tokens revoke");
 
+  // 200 with revoked:false: the server had no such token, nothing was revoked.
+  let revoked: boolean | undefined;
+  try {
+    revoked = res.json<{ revoked?: boolean }>().revoked;
+  } catch {
+    // Non-JSON 2xx body: nothing to read, keep the success path.
+  }
+  if (revoked === false) {
+    ctx.stderr(`Token not found: ${tokenId}\n`);
+    return ExitCode.NOT_FOUND;
+  }
+
   // If revoked id matches local, clear config.
   const localMatch =
     config &&
