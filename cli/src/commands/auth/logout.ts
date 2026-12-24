@@ -19,6 +19,7 @@ export async function runAuthLogout(ctx: CmdCtx): Promise<number> {
     fetchImpl: ctx.fetchImpl,
     now: ctx.now,
     defaultTimeoutMs: ctx.globalFlags.timeout,
+    stderr: ctx.stderr,
   });
 
   let res;

@@ -408,3 +408,51 @@ test("concurrent renew: config now points at another serverUrl → its token is 
   }
   expect(auths).toEqual(["Bearer dvct_old"]);
 });
+
+test("auto-renew: config dir not writable → stderr warning without the token, request still sent with new token", async () => {
+  const dir = join(tmpDir, "ro");
+  await fs.mkdir(dir);
+  const roPath = join(dir, "config.json");
+  await writeConfig(baseConfig, roPath);
+  await fs.chmod(dir, 0o500);
+  try {
+    const auths: string[] = [];
+    const fetchImpl = makeFetch(async (url, init) => {
+      if (url.endsWith("/v1/tokens/tid_old/renew")) {
+        return new Response(
+          JSON.stringify({
+            token: "dvct_NEW",
+            tokenId: "tid_new",
+            userId: "operator",
+            scopes: ["dovecote:notify"],
+            expiresAt: NOW + 90 * 86400 * 1000,
+          }),
+          { status: 201 }
+        );
+      }
+      auths.push((init?.headers as Record<string, string>).Authorization!);
+      return new Response(JSON.stringify({ channels: [] }), { status: 200 });
+    });
+    const err: string[] = [];
+    const client = createHttpClient({
+      serverUrl: "https://example.com",
+      config: baseConfig,
+      configPath: roPath,
+      env: {},
+      fetchImpl,
+      now: () => NOW,
+      stderr: (s: string) => err.push(s),
+    });
+    const res = await client.request({ path: "/v1/channels" });
+    expect(res.status).toBe(200);
+    expect(auths).toEqual(["Bearer dvct_NEW"]);
+    const out = err.join("");
+    expect(out).toContain("Warning");
+    expect(out).toContain(roPath);
+    expect(out).toContain("EACCES");
+    expect(out).toContain("dovecote auth login");
+    expect(out).not.toContain("dvct_");
+  } finally {
+    await fs.chmod(dir, 0o700);
+  }
+});

@@ -2,6 +2,7 @@ import { CliError, ExitCode } from "./exit-codes.ts";
 import {
   type CliConfig,
   type ActiveToken,
+  configPath as defaultConfigPath,
   readConfig,
   writeConfig,
   resolveActiveToken,
@@ -77,6 +78,8 @@ export interface HttpClientDeps {
   now?: () => number;
   /** Per-request timeout in ms when a request sets none (default 30s). Not applied to auto-renew. */
   defaultTimeoutMs?: number;
+  /** Where warnings go (default process.stderr). */
+  stderr?: (s: string) => void;
 }
 
 /**
@@ -226,8 +229,15 @@ export function createHttpClient(deps: HttpClientDeps) {
         };
         try {
           await writeConfig(currentConfig, deps.configPath);
-        } catch {
-          // Config write failure shouldn't abort the main request.
+        } catch (e: any) {
+          // Config write failure shouldn't abort the main request, but the
+          // next run would fail with the old (now invalidated) token.
+          const path = deps.configPath ?? defaultConfigPath(deps.env ?? process.env);
+          const warn = deps.stderr ?? ((m: string) => process.stderr.write(m));
+          warn(
+            `Warning: token was renewed but the new token could not be saved to ${path} ` +
+              `(${e?.message ?? e}); the next run will need \`dovecote auth login\`\n`
+          );
         }
       }
     } catch {
