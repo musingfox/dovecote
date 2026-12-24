@@ -119,6 +119,43 @@ describe("TelegramProvider (BC6)", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  const emptyTextInputs: Array<[string, any]> = [
+    ["image-only embed", { embed: { image: { url: "https://example.com/a.png" } } }],
+    ["footer-only embed", { embed: { footer: { text: "foot" } } }],
+    ["empty embed object", { embed: {} }],
+    ["empty string text", { text: "" }],
+  ];
+
+  for (const [name, content] of emptyTextInputs) {
+    it(`send ${name} → rejected (empty text), no request made`, async () => {
+      const mockFetch = mock(() => Promise.resolve(new Response("{}", { status: 200 })));
+      globalThis.fetch = mockFetch as any;
+
+      const provider = new TelegramProvider("telegram-alerts", "123:ABC", "chat456");
+      const result = await provider.send(content);
+
+      expect(result.success).toBe(false);
+      expect(result.rejected).toBe(true);
+      expect(result.error).toBe("Telegram requires text or embed content");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+  }
+
+  it("send embed with only a title still sends (no regression)", async () => {
+    const mockFetch = mock(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 1 } } }), { status: 200 })
+      )
+    );
+    globalThis.fetch = mockFetch as any;
+
+    const provider = new TelegramProvider("telegram-alerts", "123:ABC", "chat456");
+    const result = await provider.send({ embed: { title: "Hello" } });
+
+    expect(result.success).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("400 with description 'message is too long' → error contains description (regression)", async () => {
     const mockFetch = mock(() => {
       return Promise.resolve(

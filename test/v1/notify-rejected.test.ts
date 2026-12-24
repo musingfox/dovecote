@@ -110,3 +110,39 @@ test("discord valid base64 containing newlines still sends → 200", async () =>
   expect(res.status).toBe(200);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
+
+const emptyTextInputs: Array<[string, unknown]> = [
+  ["image-only embed", { embed: { image: { url: "https://example.com/a.png" } } }],
+  ["footer-only embed", { embed: { footer: { text: "foot" } } }],
+  ["empty embed object", { embed: {} }],
+  ["empty string text", { text: "" }],
+];
+
+for (const [name, content] of emptyTextInputs) {
+  test(`telegram ${name} → 400 invalid_request, fetch never called`, async () => {
+    const fetchMock = mock(() => Promise.resolve(new Response("{}", { status: 200 })));
+    globalThis.fetch = fetchMock as any;
+
+    const res = await notify("telegram-ops", content);
+
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as any;
+    expect(body.error).toBe("invalid_request");
+    expect(body.error_description).toBe("Telegram requires text or embed content");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+}
+
+test("telegram embed with only a title still sends → 200", async () => {
+  const fetchMock = mock(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ ok: true, result: { message_id: 1, chat: { id: 1 } } }), { status: 200 })
+    )
+  );
+  globalThis.fetch = fetchMock as any;
+
+  const res = await notify("telegram-ops", { embed: { title: "Hello" } });
+
+  expect(res.status).toBe(200);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
