@@ -2,6 +2,7 @@ import { CliError, ExitCode } from "./exit-codes.ts";
 import {
   type CliConfig,
   type ActiveToken,
+  readConfig,
   writeConfig,
   resolveActiveToken,
 } from "./config.ts";
@@ -39,6 +40,10 @@ export const AUTO_RENEW_THRESHOLD_MS = 14 * 24 * 60 * 60 * 1000;
  * Default request timeout. Per plan D-G.
  */
 export const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** Re-reads of the config after a rejected renew, and the pause between them. */
+const RENEW_REREAD_ATTEMPTS = 5;
+const RENEW_REREAD_INTERVAL_MS = 100;
 
 /**
  * Fallback for statuses a command has no specific handling for: 401 exits as
@@ -86,6 +91,8 @@ export function createHttpClient(deps: HttpClientDeps) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
   let currentConfig: CliConfig | null = deps.config;
+  // Only a config for this same server may supply a replacement token.
+  const startServerUrl = deps.config?.serverUrl;
 
   async function request(opts: RequestOptions): Promise<HttpResponse> {
     // Auto-renew step (only for config-sourced tokens, not env-sourced).
@@ -188,6 +195,11 @@ export function createHttpClient(deps: HttpClientDeps) {
         }
       );
       clearTimeout(renewTimer);
+      if (res.status === 401 || res.status === 404) {
+        // Another process may have renewed first, invalidating our token.
+        await adoptConcurrentRenewal(active.tokenId);
+        return;
+      }
       if (!res.ok) return; // swallow non-2xx
       const text = await res.text();
       const parsed = JSON.parse(text) as {
@@ -220,6 +232,30 @@ export function createHttpClient(deps: HttpClientDeps) {
       }
     } catch {
       // Renew network/5xx failure swallowed — original request proceeds.
+    }
+  }
+
+  /**
+   * Re-read the config file looking for a token another process renewed and
+   * wrote back. Adopt it only if its tokenId differs from ours and it belongs
+   * to the same server this process started with.
+   */
+  async function adoptConcurrentRenewal(ownTokenId: string): Promise<void> {
+    for (let i = 0; i < RENEW_REREAD_ATTEMPTS; i++) {
+      if (i > 0) {
+        await new Promise((r) => setTimeout(r, RENEW_REREAD_INTERVAL_MS));
+      }
+      let fresh: CliConfig | null;
+      try {
+        fresh = await readConfig(deps.configPath);
+      } catch {
+        continue; // unreadable or mid-write; try again
+      }
+      const t = fresh?.tokens[0];
+      if (fresh && t && t.tokenId !== ownTokenId && fresh.serverUrl === startServerUrl) {
+        currentConfig = fresh;
+        return;
+      }
     }
   }
 
