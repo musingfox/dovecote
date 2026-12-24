@@ -89,6 +89,48 @@ test("send_notification: SSRF URL rejected at config time → handler returns er
   expect(mockFetch.mock.calls.length).toBe(0);
 });
 
+test("send_notification: discord invalid base64 attachment → isError with the reason, fetch not called", async () => {
+  const env = await buildEnvWithDiscord("https://discord.com/api/webhooks/123/abc");
+  const mockFetch = mock(() => Promise.resolve(new Response("{}", { status: 200 })));
+  globalThis.fetch = mockFetch as any;
+
+  const handler = captureHandler(env);
+  const result = await handler({
+    channel: "discord-main",
+    content: { text: "hi", attachment: { filename: "a.png", data: "!!!not base64!!!" } },
+  });
+
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toBe(
+    "Failed to send to discord-main: attachment.data is not valid base64"
+  );
+  expect(mockFetch).not.toHaveBeenCalled();
+});
+
+// Regression guard: wording is unchanged by the `rejected` flag.
+test("send_notification: telegram attachment-only → isError with the existing text, fetch not called", async () => {
+  const kv = new MockKV();
+  await kv.put(
+    "channel:telegram-ops",
+    JSON.stringify({ service: "telegram", id: "ops", botToken: "123:ABC", chatId: "chat1" })
+  );
+  const env: Env = { OAUTH_KV: kv as any, HMAC_PEPPER: "test-pepper" };
+  const mockFetch = mock(() => Promise.resolve(new Response("{}", { status: 200 })));
+  globalThis.fetch = mockFetch as any;
+
+  const handler = captureHandler(env);
+  const result = await handler({
+    channel: "telegram-ops",
+    content: { attachment: { filename: "a.png", data: "aGVsbG8=" } },
+  });
+
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toBe(
+    "Failed to send to telegram-ops: Telegram requires text or embed content"
+  );
+  expect(mockFetch).not.toHaveBeenCalled();
+});
+
 // ============================================================
 // C1: scope-fail rejection with audit
 // ============================================================

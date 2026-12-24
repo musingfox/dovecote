@@ -106,6 +106,19 @@ describe("TelegramProvider (BC6)", () => {
     expect(result.error).toBe("Telegram requires text or embed content");
   });
 
+  it("send attachment only → rejected, no request made", async () => {
+    const mockFetch = mock(() => Promise.resolve(new Response("{}", { status: 200 })));
+    globalThis.fetch = mockFetch as any;
+
+    const provider = new TelegramProvider("telegram-alerts", "123:ABC", "chat456");
+    const result = await provider.send({ attachment: { filename: "a.png", data: "aGVsbG8=" } });
+
+    expect(result.success).toBe(false);
+    expect(result.rejected).toBe(true);
+    expect(result.error).toBe("Telegram requires text or embed content");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it("400 with description 'message is too long' → error contains description (regression)", async () => {
     const mockFetch = mock(() => {
       return Promise.resolve(

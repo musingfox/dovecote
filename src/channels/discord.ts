@@ -10,8 +10,13 @@ import { isValidInstanceId, isValidDiscordWebhookUrl } from "./utils.js";
 
 const MAX_ERROR_DETAIL = 100;
 
-function base64ToBytes(base64: string): Uint8Array {
-  const binary = atob(base64);
+function base64ToBytes(base64: string): Uint8Array | undefined {
+  let binary: string;
+  try {
+    binary = atob(base64);
+  } catch {
+    return undefined;
+  }
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
@@ -26,6 +31,21 @@ export class DiscordProvider implements ChannelProvider {
   ) {}
 
   async send(content: MessageContent): Promise<SendResult> {
+    // Decode outside the try below: a bad attachment is the caller's content,
+    // not a network failure, and no request has been made yet.
+    let attachmentBytes: Uint8Array | undefined;
+    if (content.attachment !== undefined) {
+      attachmentBytes = base64ToBytes(content.attachment.data);
+      if (attachmentBytes === undefined) {
+        return {
+          success: false,
+          channel: this.channelId,
+          error: "attachment.data is not valid base64",
+          rejected: true,
+        };
+      }
+    }
+
     try {
       const url = new URL(this.webhookUrl);
       url.searchParams.set("wait", "true");
@@ -43,17 +63,16 @@ export class DiscordProvider implements ChannelProvider {
       }
 
       let init: RequestInit;
-      if (content.attachment !== undefined) {
+      if (content.attachment !== undefined && attachmentBytes !== undefined) {
         // Discord file upload: multipart/form-data with a payload_json part and
         // a files[0] part. The embed may reference the file inline via
         // image.url = "attachment://<filename>". Do not set Content-Type so that
         // fetch supplies the correct multipart boundary.
-        const bytes = base64ToBytes(content.attachment.data);
         const form = new FormData();
         form.append("payload_json", JSON.stringify(payload));
         form.append(
           "files[0]",
-          new Blob([bytes], {
+          new Blob([attachmentBytes], {
             type: content.attachment.contentType ?? "application/octet-stream",
           }),
           content.attachment.filename

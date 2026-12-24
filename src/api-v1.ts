@@ -163,7 +163,17 @@ export function createV1App(services: V1Services) {
       });
 
       if (!sendResult.success) {
-        if (classifySendFailure(sendResult) === "upstream_error") {
+        const failure = classifySendFailure(sendResult);
+        if (failure === "invalid_request") {
+          return c.json(
+            {
+              error: "invalid_request",
+              error_description: sendResult.error || "Channel rejected the content",
+            },
+            400
+          );
+        }
+        if (failure === "upstream_error") {
           return c.json(
             {
               error: "upstream_error",
