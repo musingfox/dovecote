@@ -16,6 +16,21 @@ export interface GlobalFlags {
   timeout?: number;
 }
 
+/** Largest delay setTimeout honours; above this it overflows and fires at once. */
+const MAX_TIMEOUT_MS = 2147483647;
+
+/** Parse a --timeout value: a whole positive number of milliseconds, nothing else. */
+function parseTimeoutMs(v: string): number {
+  const n = /^\d+$/.test(v) ? Number(v) : NaN;
+  if (!Number.isSafeInteger(n) || n < 1 || n > MAX_TIMEOUT_MS) {
+    throw new CliError(
+      ExitCode.USAGE,
+      `--timeout must be a positive whole number of milliseconds, at most ${MAX_TIMEOUT_MS} (e.g. --timeout 30000); got "${v}"`
+    );
+  }
+  return n;
+}
+
 /**
  * Parse the global flags shared across all commands. They may appear anywhere
  * in the argv list. Returns the global flag values and the remaining argv with
@@ -44,19 +59,11 @@ export function extractGlobalFlags(argv: string[]): {
       if (v === undefined) {
         throw new CliError(ExitCode.USAGE, "--timeout requires a value");
       }
-      const n = parseInt(v, 10);
-      if (Number.isNaN(n) || n < 0) {
-        throw new CliError(ExitCode.USAGE, "--timeout must be a non-negative integer");
-      }
-      global.timeout = n;
+      global.timeout = parseTimeoutMs(v);
       i++;
     } else if (tok.startsWith("--timeout=")) {
       const v = tok.slice("--timeout=".length);
-      const n = parseInt(v, 10);
-      if (Number.isNaN(n) || n < 0) {
-        throw new CliError(ExitCode.USAGE, "--timeout must be a non-negative integer");
-      }
-      global.timeout = n;
+      global.timeout = parseTimeoutMs(v);
     } else {
       remaining.push(tok);
     }
