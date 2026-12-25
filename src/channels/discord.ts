@@ -24,6 +24,44 @@ function base64ToBytes(base64: string): Uint8Array | undefined {
   return bytes;
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+// Depth-first search of Discord's nested `errors` object for the first
+// `_errors` entry carrying a string message. Returns the dotted key path
+// (empty at the root) and that message, or undefined for any other shape.
+function findFormError(
+  node: unknown,
+  path: string[] = []
+): { path: string; message: string } | undefined {
+  if (!isRecord(node)) return undefined;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "_errors") {
+      if (!Array.isArray(value)) continue;
+      for (const entry of value) {
+        if (isRecord(entry) && typeof entry.message === "string") {
+          return { path: path.join("."), message: entry.message };
+        }
+      }
+    } else {
+      const found = findFormError(value, [...path, key]);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+// Response text is external input: strip the webhook URL and its token.
+function redactWebhook(text: string, webhookUrl: string): string {
+  let out = text.split(webhookUrl).join("[redacted]");
+  const token = webhookUrl.split("/").filter(Boolean).pop();
+  if (token !== undefined && token.length >= 4) {
+    out = out.split(token).join("[redacted]");
+  }
+  return out;
+}
+
 export class DiscordProvider implements ChannelProvider {
   constructor(
     private channelId: string,
@@ -129,9 +167,14 @@ export class DiscordProvider implements ChannelProvider {
         const parsed = JSON.parse(text);
         if (typeof parsed === "object" && parsed !== null && typeof parsed.message === "string") {
           detail = parsed.message;
+          const found = findFormError(parsed.errors);
+          if (found !== undefined) {
+            detail += ` (${found.path === "" ? "" : found.path + ": "}${found.message})`;
+          }
         }
       } catch {
       }
+      detail = redactWebhook(detail, this.webhookUrl);
       if (detail.length > MAX_ERROR_DETAIL) {
         detail = detail.slice(0, MAX_ERROR_DETAIL) + "...";
       }
