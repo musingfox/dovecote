@@ -33,7 +33,7 @@ export interface CliConfig {
  * `$HOME/.config/dovecote/config.json`.
  */
 export function configPath(env: NodeJS.ProcessEnv = process.env): string {
-  const base = env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
+  const base = env.XDG_CONFIG_HOME || join(homedir(), ".config");
   return join(base, "dovecote", "config.json");
 }
 
