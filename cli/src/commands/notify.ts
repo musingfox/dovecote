@@ -158,6 +158,9 @@ export async function runNotify(ctx: CmdCtx, deps: NotifyDeps = {}): Promise<num
         continue;
       }
 
+      // Other 4xx will fail identically on resend; stop instead of burning rate limit.
+      if (res.status < 500 && res.status !== 429) break;
+
       // 5xx / 429 without Retry-After → retry with fixed backoff
       if (attempt < retry) {
         const wait = backoffMs(attempt);
