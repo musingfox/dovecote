@@ -1,4 +1,4 @@
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import {
   issueToken,
   verifyToken,
@@ -862,8 +862,25 @@ for (const [name, teardown] of Object.entries(TEARDOWNS)) {
       );
       const meta = (await getTokenMetadataByTokenId(issued.tokenId, env))!;
 
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
       kv.failNthMutation(n);
-      await expect(teardown(env, meta)).rejects.toThrow(KVWriteError);
+      if (n < REVOKE_STEPS.length) {
+        await expect(teardown(env, meta)).rejects.toThrow(KVWriteError);
+        expect(warn).not.toHaveBeenCalled();
+      } else {
+        // The last delete is best effort: no throw, revocation reported, warning logged.
+        const result = await teardown(env, meta);
+        if (name === "revokeToken") expect(result).toEqual({ revoked: true });
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0]![0]);
+        expect(message).toContain(issued.tokenId);
+        expect(message).not.toContain(issued.token);
+        expect(message).not.toContain(meta.hash);
+        // Marked record is left behind, invisible to readers.
+        const left = JSON.parse(kv.getStore().get(KV_NAMESPACE + issued.tokenId)!.value);
+        expect(typeof left.revokedAt).toBe("number");
+      }
+      warn.mockRestore();
 
       if (n === 1) {
         // Marker never written: nothing changed, token still fully usable.
@@ -907,4 +924,46 @@ test("revoke-retry-safe: marked record keeps its original expiry TTL", async () 
   expect(raw.expiresAt).toBe(issued.expiresAt);
   expect(entry.expirationTtl).toBeGreaterThan(3500);
   expect(entry.expirationTtl).toBeLessThanOrEqual(3600);
+});
+
+test("revoke-retry-safe: failed last delete still reports revoked, a second revoke clears the marked record", async () => {
+  const kv = new FailNthMutationKV();
+  const env = createEnv("test-pepper-32-characters-long", kv);
+  const issued = await issueToken({ userId: "user123", scopes: ["dovecote:notify"] }, env);
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+
+  kv.failNthMutation(4);
+  expect(await revokeToken({ tokenId: issued.tokenId, env }, env)).toEqual({ revoked: true });
+  warn.mockRestore();
+
+  expect((await verifyToken(issued.token, env)).kind).toBe("invalid");
+  expect(await getLiveBoundToken(issued.tokenId, "user123", env)).toBeNull();
+  expect((await listUserTokens("user123", env)).tokens).toEqual([]);
+  expect((await listAllTokens(env)).tokens).toEqual([]);
+  expect(kv.getStore().has(KV_NAMESPACE + issued.tokenId)).toBe(true);
+
+  expect(await revokeToken({ tokenId: issued.tokenId, env }, env)).toEqual({ revoked: true });
+  expect(kv.getStore().has(KV_NAMESPACE + issued.tokenId)).toBe(false);
+});
+
+test("verifyToken: hash read ok but id-record read fails -> throws, never valid (fail-closed)", async () => {
+  const kv = new MockKV();
+  const env = createEnv("test-pepper-32-characters-long", kv);
+  const issued = await issueToken({ userId: "user123", scopes: ["dovecote:notify"] }, env);
+
+  const realGet = kv.get.bind(kv);
+  kv.get = (async (key: string, options?: any) => {
+    if (key.startsWith(KV_NAMESPACE)) throw new Error("KV read failed");
+    return realGet(key, options);
+  }) as typeof kv.get;
+  await expect(verifyToken(issued.token, env)).rejects.toThrow(KVWriteError);
+});
+
+test("verifyToken: hash record present, id record absent -> still valid (legacy leftovers are not repaired)", async () => {
+  const kv = new MockKV();
+  const env = createEnv("test-pepper-32-characters-long", kv);
+  const issued = await issueToken({ userId: "user123", scopes: ["dovecote:notify"] }, env);
+  await kv.delete(KV_NAMESPACE + issued.tokenId);
+
+  expect((await verifyToken(issued.token, env)).kind).toBe("valid");
 });

@@ -510,7 +510,8 @@ export async function listAllTokens(
  *   3. delete apitoken_user:<userId>:<id> (listing index; KV.delete is a no-op
  *      when absent, e.g. pre-backfill tokens);
  *   4. delete apitoken:<id> last — it is how a retry finds the other keys.
- * A failure at any step throws; the state left behind is completed by calling
+ *      Best effort only (see below); its failure does not throw.
+ * A failure at steps 1-3 throws; the state left behind is completed by calling
  * this again (revokeToken keys off the marked record).
  */
 async function removeTokenKeys(meta: TokenMetadata, env: Env): Promise<void> {
@@ -526,9 +527,24 @@ async function removeTokenKeys(meta: TokenMetadata, env: Env): Promise<void> {
     }
     await env.OAUTH_KV.delete(KV_HASH_NAMESPACE + meta.hash);
     await env.OAUTH_KV.delete(KV_USER_NAMESPACE + meta.userId + ":" + meta.tokenId);
-    await env.OAUTH_KV.delete(KV_NAMESPACE + meta.tokenId);
   } catch (e) {
     throw new KVWriteError(`Failed to delete token from KV: ${(e as Error).message}`);
+  }
+
+  // Best effort. Workers KV allows one write per second to the same key and
+  // answers 429 beyond that (https://developers.cloudflare.com/kv/api/write-key-value-pairs/,
+  // "Limits to KV writes to the same key"). Step 1 just wrote this key, and the
+  // docs do not say whether a delete counts, so this delete may be rejected.
+  // By now the token is already dead for the bearer and bound-grant paths and
+  // its hash and index are gone, so a failure must not fail the revocation:
+  // the marked record then lives until its TTL expires or the next revoke
+  // clears it.
+  try {
+    await env.OAUTH_KV.delete(KV_NAMESPACE + meta.tokenId);
+  } catch (e) {
+    console.warn(
+      `token ${meta.tokenId}: revoked, but deleting its marked apitoken record failed: ${(e as Error).message}`
+    );
   }
 }
 
