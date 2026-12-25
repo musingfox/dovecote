@@ -24,6 +24,7 @@ import { discordAdapter } from "../src/channels/discord.js";
 import { telegramAdapter } from "../src/channels/telegram.js";
 import {
   CHANNEL_KEY_PREFIX,
+  channelIdError,
   channelKey,
   isValidInstanceId,
   serializeChannelRecord,
@@ -55,7 +56,8 @@ const VALID_ENVS = ["staging", "production"];
 /**
  * Turn the operator's answers into the single canonical KV write they imply, or
  * the bare reason they cannot be stored. Ids are lowercased here (D-M7) and the
- * record is validated with the same `parseRecord` the worker reads with, so a
+ * record is validated with the same `parseRecord` the worker reads with, and the
+ * full `<service>-<id>` must pass the reader's `CHANNEL_ID_REGEX` (80 chars), so a
  * channel that would be skipped at read time is refused at write time instead.
  */
 export function buildChannelWrite(
@@ -67,6 +69,8 @@ export function buildChannelWrite(
   if (service === "telegram") {
     const parsed = telegramAdapter.parseRecord({ ...answers, service, id });
     if (!parsed.ok) return { error: parsed.error };
+    const idError = channelIdError("telegram", parsed.config.id);
+    if (idError) return { error: idError };
     return {
       key: channelKey("telegram", parsed.config.id),
       value: serializeChannelRecord("telegram", parsed.config),
@@ -75,6 +79,8 @@ export function buildChannelWrite(
 
   const parsed = discordAdapter.parseRecord({ ...answers, service, id });
   if (!parsed.ok) return { error: parsed.error };
+  const idError = channelIdError("discord", parsed.config.id);
+  if (idError) return { error: idError };
   return {
     key: channelKey("discord", parsed.config.id),
     value: serializeChannelRecord("discord", parsed.config),

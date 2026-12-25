@@ -31,7 +31,7 @@ import { createReadStream, createWriteStream, closeSync, openSync, readFileSync 
 import { spawnSync } from "node:child_process";
 import { discordAdapter } from "../src/channels/discord.js";
 import { telegramAdapter } from "../src/channels/telegram.js";
-import { channelKey, serializeChannelRecord } from "../src/channels/utils.js";
+import { channelIdError, channelKey, serializeChannelRecord } from "../src/channels/utils.js";
 import { makeCfKv, type CfRunner } from "./lib/cf-kv.js";
 
 export interface ChannelWrite {
@@ -132,6 +132,8 @@ function planEntry(
     if (!parsed.ok) {
       return { error: `${intendedKey}: ${parsed.error}` };
     }
+    const idError = channelIdError("telegram", parsed.config.id);
+    if (idError) return { error: `${intendedKey}: ${idError}` };
     return {
       write: {
         key: channelKey("telegram", parsed.config.id),
@@ -144,6 +146,8 @@ function planEntry(
   if (!parsed.ok) {
     return { error: `${intendedKey}: ${parsed.error}` };
   }
+  const idError = channelIdError("discord", parsed.config.id);
+  if (idError) return { error: `${intendedKey}: ${idError}` };
   return {
     write: {
       key: channelKey("discord", parsed.config.id),

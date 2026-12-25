@@ -20,6 +20,25 @@ export function splitChannelId(composite: string): { service: string; instance: 
   return { service, instance };
 }
 
+/**
+ * Conservative charset and length guard applied before any KV read, mirroring
+ * `readUserRecord` — an attacker-supplied channel id must never be able to
+ * probe arbitrary KV entries. Writers use it too, so a channel the reader
+ * would refuse is never stored.
+ */
+export const CHANNEL_ID_REGEX = /^[a-z0-9][a-z0-9-]{0,79}$/;
+
+/**
+ * Why a full `<service>-<id>` channel id cannot be read back, or null when it
+ * can. Length is reported as such; any other mismatch is not a length error.
+ */
+export function channelIdError(service: string, instanceId: string): string | null {
+  const full = `${service}-${instanceId}`;
+  if (CHANNEL_ID_REGEX.test(full)) return null;
+  if (full.length > 80) return "channel id longer than 80 characters";
+  return `invalid channel id '${full}'`;
+}
+
 export const INSTANCE_ID_REGEX = /^[a-z0-9][a-z0-9-]*$/;
 
 export function isValidInstanceId(id: string): boolean {
