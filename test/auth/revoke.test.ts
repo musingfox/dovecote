@@ -1,9 +1,12 @@
-import { test, expect } from "bun:test";
+import { test, expect, afterEach } from "bun:test";
 import authorizeApp from "../../src/auth/authorize.js";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "../../src/types.js";
 import { MockKV } from "../helpers/mock-kv.js";
 import { stubOAuthHelpers } from "../helpers/oauth-helpers-stub.js";
+import { freezeAtMinuteStart, restoreClock } from "../helpers/freeze-minute.js";
+
+afterEach(restoreClock);
 
 interface AuthEnv extends Env {
   OAUTH_PROVIDER: OAuthHelpers;
@@ -222,6 +225,7 @@ test("admin revoke: token unset returns 503", async () => {
 });
 
 test("admin revoke: rate limited after 5 requests returns 429", async () => {
+  freezeAtMinuteStart();
   const kv = new MockKV();
   const { provider } = makeProviderRecorder();
   const env = makeEnv({ OAUTH_KV: kv as any }, provider);
@@ -353,6 +357,7 @@ test("admin revoke: provider error returns 500", async () => {
 });
 
 test("admin revoke: IP fallback to 'unknown' when CF-Connecting-IP missing", async () => {
+  freezeAtMinuteStart();
   const kv = new MockKV();
   const { provider } = makeProviderRecorder();
   const env = makeEnv({ OAUTH_KV: kv as any }, provider);
@@ -369,7 +374,7 @@ test("admin revoke: IP fallback to 'unknown' when CF-Connecting-IP missing", asy
   const res = await authorizeApp.fetch(req, env);
   expect(res.status).toBe(200);
 
-  const rateLimitKey = kv.getStore().get("rl:revoke:unknown");
+  const rateLimitKey = kv.getStore().get(`rl:revoke:unknown:${Math.floor(Date.now() / 60000)}`);
   expect(rateLimitKey).toBeTruthy();
   expect(rateLimitKey?.value).toBe("1");
 });

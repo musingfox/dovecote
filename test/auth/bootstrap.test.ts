@@ -1,9 +1,12 @@
-import { test, expect } from "bun:test";
+import { test, expect, afterEach } from "bun:test";
 import authorizeApp from "../../src/auth/authorize.js";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "../../src/types.js";
 import { MockKV } from "../helpers/mock-kv.js";
 import { stubOAuthHelpers } from "../helpers/oauth-helpers-stub.js";
+import { freezeAtMinuteStart, restoreClock } from "../helpers/freeze-minute.js";
+
+afterEach(restoreClock);
 
 interface AuthEnv extends Env {
   OAUTH_PROVIDER: OAuthHelpers;
@@ -226,6 +229,7 @@ test("bootstrap: flag=1, wrong token returns 401 json, audit auth_failed", async
 });
 
 test("bootstrap: flag=1, correct token, 6th call same IP returns 429 with Retry-After:60, audit rate_limited", async () => {
+  freezeAtMinuteStart();
   const kv = new MockKV();
 
   const mockProvider = stubOAuthHelpers({
@@ -493,6 +497,7 @@ test("bootstrap: flag=1, correct token, valid body, mock createClient throws ret
 });
 
 test("bootstrap: flag=1, correct token, valid body, returns 200 with client_id, audit success, KV has bootstrap key", async () => {
+  freezeAtMinuteStart();
   const kv = new MockKV();
 
   const mockProvider = stubOAuthHelpers({
@@ -542,11 +547,11 @@ test("bootstrap: flag=1, correct token, valid body, returns 200 with client_id, 
   expect(auditEntry.clientName).toBe("my-app");
 
   // Verify KV has bootstrap namespace key (NOT revoke)
-  const bootstrapKey = kv.getStore().get("rl:bootstrap:1.2.3.4");
+  const bootstrapKey = kv.getStore().get(`rl:bootstrap:1.2.3.4:${Math.floor(Date.now() / 60000)}`);
   expect(bootstrapKey).toBeTruthy();
   expect(bootstrapKey?.value).toBe("1");
 
   // Verify no revoke key
-  const revokeKey = kv.getStore().get("rl:revoke:1.2.3.4");
+  const revokeKey = kv.getStore().get(`rl:revoke:1.2.3.4:${Math.floor(Date.now() / 60000)}`);
   expect(revokeKey).toBeUndefined();
 });

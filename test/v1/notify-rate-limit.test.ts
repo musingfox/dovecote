@@ -1,10 +1,13 @@
-import { test, expect, mock, beforeEach, spyOn } from "bun:test";
+import { test, expect, mock, beforeEach, spyOn, afterEach } from "bun:test";
 import { Hono } from "hono";
 import { createV1App } from "../../src/api-v1.js";
 import type { Env } from "../../src/types.js";
 import type { AuthCtx } from "../../src/auth/ctx.js";
 import { checkRateLimit } from "../../src/auth/rate-limit.js";
 import { MockKV } from "../helpers/mock-kv.js";
+import { freezeAtMinuteStart, restoreClock } from "../helpers/freeze-minute.js";
+
+afterEach(restoreClock);
 
 const AUTH: AuthCtx = {
   userId: "bearer-user",
@@ -72,6 +75,7 @@ beforeEach(() => {
 });
 
 test("POST /v1/notify allows 60 requests by default, then returns 429 with Retry-After and audit", async () => {
+  freezeAtMinuteStart();
   const auditSpy = spyOn(console, "log").mockImplementation(() => {});
   const app = buildApp();
   const env = buildEnv();
@@ -106,6 +110,7 @@ test("POST /v1/notify allows 60 requests by default, then returns 429 with Retry
 });
 
 test("POST /v1/notify honors NOTIFY_RATE_LIMIT_PER_MINUTE override", async () => {
+  freezeAtMinuteStart();
   spyOn(console, "log").mockImplementation(() => {});
   const app = buildApp();
   const env = buildEnv("10");
@@ -121,6 +126,7 @@ test("POST /v1/notify honors NOTIFY_RATE_LIMIT_PER_MINUTE override", async () =>
 });
 
 test("POST /v1/notify falls back to default limit for malformed NOTIFY_RATE_LIMIT_PER_MINUTE", async () => {
+  freezeAtMinuteStart();
   spyOn(console, "log").mockImplementation(() => {});
   const app = buildApp();
   const env = buildEnv("not-a-number");
