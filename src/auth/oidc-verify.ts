@@ -7,8 +7,10 @@
  * - Once the issuer is allow-listed, delegates to `jose.jwtVerify(token, jwks,
  *   {issuer, audience, clockTolerance})` and maps jose's typed errors into
  *   our typed in-band outcome.
- * - Network/JWKS failures collapse into `bad_signature` from the caller's
- *   perspective (caller logs the underlying error separately).
+ * - Network/JWKS failures (whether thrown by the resolver factory or by
+ *   getKey during jwtVerify) collapse into `bad_signature`. The underlying
+ *   error is not currently logged by callers, so audit records cannot tell a
+ *   JWKS outage from a token signed with the wrong key.
  */
 
 import * as jose from "jose";
@@ -89,8 +91,7 @@ export async function verifyOidcIdToken(
     getKey = await input.jwksResolver(issuerConfig);
   } catch {
     // Treat JWKS resolution failure indistinguishably from a bad signature
-    // (the caller cannot trust the token either way). Endpoint handler logs
-    // the underlying error separately.
+    // (the caller cannot trust the token either way).
     return { kind: "bad_signature" };
   }
 
@@ -104,10 +105,28 @@ export async function verifyOidcIdToken(
     verifyOptions.currentDate = new Date(input.nowMs);
   }
 
+  // Remote resolvers fetch the JWKS lazily inside jwtVerify, so a failed
+  // fetch surfaces from jwtVerify rather than from `jwksResolver` above.
+  // Remember what getKey threw so those failures are classified as
+  // bad_signature instead of falling through to mapJoseError's
+  // malformed_token default.
+  let getKeyError: { error: unknown } | undefined;
+  const trackedGetKey: jose.JWTVerifyGetKey = async (header, token) => {
+    try {
+      return await getKey(header, token);
+    } catch (e) {
+      getKeyError = { error: e };
+      throw e;
+    }
+  };
+
   let result: jose.JWTVerifyResult;
   try {
-    result = await jose.jwtVerify(input.idToken, getKey, verifyOptions);
+    result = await jose.jwtVerify(input.idToken, trackedGetKey, verifyOptions);
   } catch (e) {
+    if (getKeyError !== undefined && getKeyError.error === e) {
+      return { kind: "bad_signature" };
+    }
     return mapJoseError(e, input.clockToleranceSec, input.nowMs);
   }
 
