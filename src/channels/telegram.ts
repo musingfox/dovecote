@@ -95,8 +95,15 @@ export class TelegramProvider implements ChannelProvider {
         };
       }
 
-      const data = (await response.json()) as any;
-      if (data.ok && data.result?.message_id) {
+      // The message was accepted; an unreadable body must not be reported as
+      // a network failure, or callers retry and duplicate it.
+      let data: any;
+      try {
+        data = await response.json();
+      } catch {
+        return { success: true, channel: this.channelId };
+      }
+      if (data?.ok && data.result?.message_id) {
         return {
           success: true,
           channel: this.channelId,

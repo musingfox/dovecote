@@ -100,7 +100,18 @@ export class DiscordProvider implements ChannelProvider {
       }
 
       if (response.ok) {
-        const data = (await response.json()) as any;
+        // The message was accepted; an unreadable body (204, non-JSON, null)
+        // must not be reported as a network failure, or callers retry and
+        // duplicate it.
+        let data: any;
+        try {
+          data = await response.json();
+        } catch {
+          data = undefined;
+        }
+        if (typeof data !== "object" || data === null) {
+          return { success: true, channel: this.channelId };
+        }
         return {
           success: true,
           channel: this.channelId,
