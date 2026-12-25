@@ -5,10 +5,15 @@ import {
   revokeToken,
   deleteTokenEntries,
   getTokenMetadataByTokenId,
+  getLiveBoundToken,
+  listUserTokens,
+  listAllTokens,
   InvalidScopeError,
   MissingPepperError,
   KVWriteError,
   TOKEN_PREFIX,
+  KV_NAMESPACE,
+  KV_HASH_NAMESPACE,
   KV_USER_NAMESPACE,
   DEFAULT_TTL_SECONDS,
   MAX_TTL_SECONDS,
@@ -802,4 +807,104 @@ test("C-Index-Delete: revoke pre-backfill token (no index) returns revoked:true,
   // Now revoke — should still succeed
   const revoke = await revokeToken({ tokenId: result.tokenId, env }, env);
   expect(revoke.revoked).toBe(true);
+});
+
+// Mid-failure revocation. The fake KV fails the Nth write-or-delete after it is
+// armed (the failed call is not applied; later calls succeed), so every step of
+// the revoke sequence gets its turn to fail.
+class FailNthMutationKV extends MockKV {
+  private remaining = Infinity;
+
+  failNthMutation(n: number): void {
+    this.remaining = n;
+  }
+
+  private tick(): void {
+    this.remaining -= 1;
+    if (this.remaining === 0) throw new Error("KV transient failure");
+  }
+
+  override async put(
+    key: string,
+    value: string,
+    options?: { expirationTtl?: number; metadata?: any }
+  ): Promise<void> {
+    this.tick();
+    return super.put(key, value, options);
+  }
+
+  override async delete(key: string): Promise<void> {
+    this.tick();
+    return super.delete(key);
+  }
+}
+
+const REVOKE_STEPS = ["mark id record", "delete hash record", "delete user index", "delete id record"];
+
+type Teardown = (
+  env: Env,
+  meta: TokenMetadata
+) => Promise<{ revoked?: boolean } | void>;
+
+const TEARDOWNS: Record<string, Teardown> = {
+  revokeToken: (env, meta) => revokeToken({ tokenId: meta.tokenId, env }, env),
+  deleteTokenEntries: (env, meta) => deleteTokenEntries(meta, env),
+};
+
+for (const [name, teardown] of Object.entries(TEARDOWNS)) {
+  for (let n = 1; n <= REVOKE_STEPS.length; n++) {
+    test(`revoke-retry-safe ${name}: mutation #${n} (${REVOKE_STEPS[n - 1]}) fails, retry completes`, async () => {
+      const kv = new FailNthMutationKV();
+      const env = createEnv("test-pepper-32-characters-long", kv);
+      const issued = await issueToken(
+        { userId: "user123", scopes: ["dovecote:notify"], label: "ci" },
+        env
+      );
+      const meta = (await getTokenMetadataByTokenId(issued.tokenId, env))!;
+
+      kv.failNthMutation(n);
+      await expect(teardown(env, meta)).rejects.toThrow(KVWriteError);
+
+      if (n === 1) {
+        // Marker never written: nothing changed, token still fully usable.
+        expect((await verifyToken(issued.token, env)).kind).toBe("valid");
+        expect(await getLiveBoundToken(issued.tokenId, "user123", env)).not.toBeNull();
+      } else {
+        // Marker written: both verification paths are already dead.
+        expect((await verifyToken(issued.token, env)).kind).toBe("invalid");
+        expect(await getLiveBoundToken(issued.tokenId, "user123", env)).toBeNull();
+        expect(await getTokenMetadataByTokenId(issued.tokenId, env)).toBeNull();
+        expect((await listUserTokens("user123", env)).tokens).toEqual([]);
+        expect((await listAllTokens(env)).tokens).toEqual([]);
+      }
+
+      // Retry (the id record is still there to find the other keys by).
+      const retry = await teardown(env, meta);
+      if (name === "revokeToken") expect(retry).toEqual({ revoked: true });
+
+      expect((await verifyToken(issued.token, env)).kind).toBe("invalid");
+      expect(await getLiveBoundToken(issued.tokenId, "user123", env)).toBeNull();
+      const keys = (await kv.list({})).keys.map((k) => k.name);
+      expect(keys.filter((k) => k.startsWith(KV_NAMESPACE + issued.tokenId))).toEqual([]);
+      expect(keys.filter((k) => k.startsWith(KV_HASH_NAMESPACE))).toEqual([]);
+      expect(keys.filter((k) => k.startsWith(KV_USER_NAMESPACE))).toEqual([]);
+    });
+  }
+}
+
+test("revoke-retry-safe: marked record keeps its original expiry TTL", async () => {
+  const kv = new FailNthMutationKV();
+  const env = createEnv("test-pepper-32-characters-long", kv);
+  const issued = await issueToken(
+    { userId: "user123", scopes: ["dovecote:notify"], ttlSeconds: 3600 },
+    env
+  );
+  kv.failNthMutation(2);
+  await expect(revokeToken({ tokenId: issued.tokenId, env }, env)).rejects.toThrow(KVWriteError);
+  const entry = kv.getStore().get(KV_NAMESPACE + issued.tokenId)!;
+  const raw = JSON.parse(entry.value) as TokenMetadata & { revokedAt?: number };
+  expect(typeof raw.revokedAt).toBe("number");
+  expect(raw.expiresAt).toBe(issued.expiresAt);
+  expect(entry.expirationTtl).toBeGreaterThan(3500);
+  expect(entry.expirationTtl).toBeLessThanOrEqual(3600);
 });
