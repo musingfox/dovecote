@@ -223,3 +223,90 @@ test("A-5: missing DOVECOTE_SERVER_URL → non-zero exit, stderr contains server
     rmSync(tmpDir, { recursive: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// A-6: GitHub OIDC 2xx without "value" → stderr names the failed parse
+// ---------------------------------------------------------------------------
+test("A-6: OIDC response lacks value → non-zero exit, stderr 'could not parse id_token'", async () => {
+  const oidcServer = Bun.serve({
+    port: 0,
+    fetch() {
+      return new Response(JSON.stringify({ count: 1 }), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  const tmpDir = mkdtempSync(join(tmpdir(), "oidc-a6-"));
+  const githubEnvFile = join(tmpDir, "GITHUB_ENV");
+  writeFileSync(githubEnvFile, "");
+
+  try {
+    const { exitCode, stderr, githubEnvContent } = await runScript(
+      {
+        ACTIONS_ID_TOKEN_REQUEST_URL: `http://localhost:${oidcServer.port}/token`,
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: "mock-bearer",
+        DOVECOTE_SERVER_URL: "http://localhost:9",
+        OIDC_AUDIENCE: "https://dovecote.example.com",
+        MODE: "oidc",
+      },
+      githubEnvFile,
+    );
+
+    expect(exitCode).not.toBe(0);
+    expect(stderr).toContain("could not parse id_token");
+    expect(githubEnvContent).not.toMatch(/^DOVECOTE_TOKEN=/m);
+  } finally {
+    oidcServer.stop();
+    rmSync(tmpDir, { recursive: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// A-7: dovecote 2xx without "token" → stderr names the failed parse
+// ---------------------------------------------------------------------------
+test("A-7: dovecote response lacks token → non-zero exit, stderr 'could not parse token'", async () => {
+  const oidcServer = Bun.serve({
+    port: 0,
+    fetch() {
+      return new Response(JSON.stringify({ value: "eyJ.mock.jwt" }), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  const dovecoteServer = Bun.serve({
+    port: 0,
+    fetch() {
+      return new Response(JSON.stringify({ ok: 1 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  const tmpDir = mkdtempSync(join(tmpdir(), "oidc-a7-"));
+  const githubEnvFile = join(tmpDir, "GITHUB_ENV");
+  writeFileSync(githubEnvFile, "");
+
+  try {
+    const { exitCode, stderr, githubEnvContent } = await runScript(
+      {
+        ACTIONS_ID_TOKEN_REQUEST_URL: `http://localhost:${oidcServer.port}/token`,
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: "mock-bearer",
+        DOVECOTE_SERVER_URL: `http://localhost:${dovecoteServer.port}`,
+        OIDC_AUDIENCE: "https://dovecote.example.com",
+        MODE: "oidc",
+      },
+      githubEnvFile,
+    );
+
+    expect(exitCode).not.toBe(0);
+    expect(stderr).toContain("could not parse token");
+    expect(githubEnvContent).not.toMatch(/^DOVECOTE_TOKEN=/m);
+  } finally {
+    oidcServer.stop();
+    dovecoteServer.stop();
+    rmSync(tmpDir, { recursive: true });
+  }
+});
