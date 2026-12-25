@@ -57,6 +57,18 @@ export function assertSuccessStatus(res: HttpResponse, what: string): void {
   throw new CliError(ExitCode.UPSTREAM, `${what} failed: HTTP ${res.status}`);
 }
 
+/**
+ * Thrown when a 2xx response's headers arrived but its body could not be read
+ * (timeout or network failure). The server has probably acted on the request,
+ * so callers that retry must not resend it. Exit code is the timeout code.
+ */
+export class ResponseBodyError extends CliError {
+  constructor(public readonly status: number, message: string) {
+    super(ExitCode.UPSTREAM, message);
+    this.name = "ResponseBodyError";
+  }
+}
+
 export interface HttpClientDeps {
   /** Server base URL (no trailing slash). */
   serverUrl: string;
@@ -109,7 +121,8 @@ export function createHttpClient(deps: HttpClientDeps) {
     const ctrl = new AbortController();
     const timeoutMs = opts.timeoutMs ?? deps.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    let res: Response;
+    let res: Response | undefined;
+    let body: string;
     try {
       res = await fetchImpl(`${deps.serverUrl}${opts.path}`, {
         method: opts.method ?? "GET",
@@ -117,9 +130,21 @@ export function createHttpClient(deps: HttpClientDeps) {
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
         signal: ctrl.signal,
       });
+      // The timer keeps running until the body is read: a server that sends
+      // headers and then stalls must still time out.
+      body = await res.text();
     } catch (e: any) {
-      clearTimeout(timer);
-      if (e && (e.name === "AbortError" || ctrl.signal.aborted)) {
+      const timedOut = !!e && (e.name === "AbortError" || ctrl.signal.aborted);
+      const status = res?.status;
+      if (status !== undefined && status >= 200 && status < 300) {
+        throw new ResponseBodyError(
+          status,
+          timedOut
+            ? `Server replied HTTP ${status} but the response body was not fully read within ${timeoutMs}ms: ${opts.path}; the request may already have been processed`
+            : `Network error: ${e?.message ?? e}`
+        );
+      }
+      if (timedOut) {
         throw new CliError(
           ExitCode.UPSTREAM,
           `Request timed out after ${timeoutMs}ms: ${opts.path}`
@@ -129,10 +154,10 @@ export function createHttpClient(deps: HttpClientDeps) {
         ExitCode.UPSTREAM,
         `Network error: ${e?.message ?? e}`
       );
+    } finally {
+      clearTimeout(timer);
     }
-    clearTimeout(timer);
 
-    const body = await res.text();
     const response: HttpResponse = {
       status: res.status,
       headers: res.headers,
@@ -187,9 +212,17 @@ export function createHttpClient(deps: HttpClientDeps) {
           signal: renewCtrl.signal,
         }
       );
-      clearTimeout(renewTimer);
-      if (!res.ok) return; // swallow non-2xx
-      const text = await res.text();
+      if (!res.ok) {
+        clearTimeout(renewTimer);
+        return; // swallow non-2xx
+      }
+      // Timer stays armed through the body read; abort rejects res.text().
+      let text: string;
+      try {
+        text = await res.text();
+      } finally {
+        clearTimeout(renewTimer);
+      }
       const parsed = JSON.parse(text) as {
         token: string;
         tokenId: string;
