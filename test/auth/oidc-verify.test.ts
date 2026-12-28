@@ -182,6 +182,76 @@ test("C-OidcVerify: JWKS resolver failure collapses to bad_signature", async () 
   expect(out.kind).toBe("bad_signature");
 });
 
+// Production resolver (createRemoteJWKSet) fetches keys lazily inside
+// jwtVerify, so fetch failures surface from jwtVerify, not the resolver call.
+// customFetch keeps these tests off the network.
+function remoteResolver(
+  fetchFn: (url: string, init: RequestInit) => Promise<Response>,
+): JwksResolver {
+  return (cfg) =>
+    jose.createRemoteJWKSet(new URL(cfg.jwks_uri), {
+      [jose.customFetch]: fetchFn,
+    });
+}
+
+const jwksFetchFailures: Array<[string, () => Promise<Response>]> = [
+  ["503 response", async () => new Response("unavailable", { status: 503 })],
+  [
+    "connection failure",
+    async () => {
+      throw new TypeError("fetch failed");
+    },
+  ],
+  ["non-JSON body", async () => new Response("<html>oops</html>", { status: 200 })],
+];
+
+for (const [label, failingFetch] of jwksFetchFailures) {
+  test(`C-OidcVerify: JWKS fetch failure (${label}) inside jwtVerify → bad_signature`, async () => {
+    const idToken = await signIdToken({ sub: "user_a" });
+    const out = await verifyOidcIdToken({
+      idToken,
+      allowList,
+      clockToleranceSec: 60,
+      jwksResolver: remoteResolver(failingFetch),
+    });
+    expect(out.kind).toBe("bad_signature");
+  });
+}
+
+test("C-OidcVerify: JWKS without matching kid (JWKSNoMatchingKey) stays bad_signature", async () => {
+  const idToken = await signIdToken({ sub: "user_a" });
+  const otherJwk = await jose.exportJWK(trustedKeyPair.publicKey);
+  otherJwk.kid = "some-other-kid";
+  otherJwk.alg = "RS256";
+  const out = await verifyOidcIdToken({
+    idToken,
+    allowList,
+    clockToleranceSec: 60,
+    jwksResolver: remoteResolver(
+      async () => Response.json({ keys: [otherJwk] }),
+    ),
+  });
+  expect(out.kind).toBe("bad_signature");
+});
+
+test("C-OidcVerify: reachable JWKS does not mask expired_token", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const idToken = await signIdToken(
+    { sub: "user_a" },
+    { iat: now - 7200, exp: now - 3600 },
+  );
+  const jwk = await jose.exportJWK(trustedKeyPair.publicKey);
+  jwk.kid = KID;
+  jwk.alg = "RS256";
+  const out = await verifyOidcIdToken({
+    idToken,
+    allowList,
+    clockToleranceSec: 60,
+    jwksResolver: remoteResolver(async () => Response.json({ keys: [jwk] })),
+  });
+  expect(out.kind).toBe("expired_token");
+});
+
 test("C-OidcVerify: uses configured subClaim when set (e.g. \"email\")", async () => {
   const customAllow: OidcIssuerConfig[] = [
     {
