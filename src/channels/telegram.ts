@@ -27,6 +27,7 @@ export class TelegramProvider implements ChannelProvider {
         success: false,
         channel: this.channelId,
         error: "Telegram requires text or embed content",
+        rejected: true,
       };
     }
 

@@ -457,4 +457,47 @@ describe("discordAdapter (DiscordRecordValidation)", () => {
   it("displayName('team-a') → 'Discord (team-a)'", () => {
     expect(discordAdapter.displayName("team-a")).toBe("Discord (team-a)");
   });
+
+  it("send with invalid base64 attachment → rejected, no request made", async () => {
+    const mockFetch = mock(() => Promise.resolve(new Response("{}", { status: 200 })));
+    globalThis.fetch = mockFetch as any;
+
+    const provider = new DiscordProvider("discord-alerts", "https://discord.com/api/webhooks/123/abc");
+    const result = await provider.send({
+      text: "hi",
+      attachment: { filename: "a.png", data: "!!!not base64!!!" },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.rejected).toBe(true);
+    expect(result.error).toBe("attachment.data is not valid base64");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("send with base64 attachment containing newlines → still succeeds, not rejected", async () => {
+    const mockFetch = mock(() =>
+      Promise.resolve(new Response(JSON.stringify({ id: "m1", channel_id: "c1" }), { status: 200 }))
+    );
+    globalThis.fetch = mockFetch as any;
+
+    const provider = new DiscordProvider("discord-alerts", "https://discord.com/api/webhooks/123/abc");
+    const result = await provider.send({
+      text: "hi",
+      attachment: { filename: "a.txt", data: "aGVs\nbG8=\n" },
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.rejected).toBeUndefined();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("network error is not marked rejected", async () => {
+    globalThis.fetch = mock(() => Promise.reject(new TypeError("fetch failed"))) as any;
+
+    const provider = new DiscordProvider("discord-alerts", "https://discord.com/api/webhooks/123/abc");
+    const result = await provider.send({ text: "hi" });
+
+    expect(result.error).toBe("Network error reaching Discord");
+    expect(result.rejected).toBeUndefined();
+  });
 });

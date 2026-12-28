@@ -41,4 +41,9 @@ export interface SendResult {
     chatId?: string;
   };
   error?: string;
+  /**
+   * The channel refused the content itself: no request was made and a retry
+   * cannot succeed. `error` carries the reason shown to the caller.
+   */
+  rejected?: boolean;
 }

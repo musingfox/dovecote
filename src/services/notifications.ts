@@ -32,7 +32,10 @@ export function recordNotifySend(
   });
 }
 
-export function classifySendFailure(result: SendResult): "unknown_channel" | "upstream_error" {
+export function classifySendFailure(
+  result: SendResult
+): "unknown_channel" | "invalid_request" | "upstream_error" {
+  if (result.rejected) return "invalid_request";
   return result.error === UNKNOWN_CHANNEL_ERROR ? "unknown_channel" : "upstream_error";
 }
 
