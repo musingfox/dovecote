@@ -91,3 +91,44 @@ test("errors never carry the id token or the dovecote token", async () => {
   expect(String(err)).not.toContain(TOKEN);
   expect(String(err)).not.toContain(ID_TOKEN);
 });
+
+function stuckHarness(timeoutMs: number) {
+  const now = 1_000_000;
+  const calls: Call[] = [];
+  let idTokens = 0;
+  const fetch = async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    if (url === `${BASE}/v1/auth/cloudflare-oidc`) {
+      return Response.json({ token: TOKEN, expiresAt: now + 900_000 }, { status: 201 });
+    }
+    return Response.json({ ok: true, messageId: 7 });
+  };
+  const notify = createNotifier({
+    baseUrl: BASE,
+    // The first id token request never answers; later ones do.
+    getIdToken: () => (++idTokens === 1 ? new Promise<string>(() => {}) : Promise.resolve(ID_TOKEN)),
+    fetch,
+    now: () => now,
+    exchangeTimeoutMs: timeoutMs,
+  });
+  return { notify, calls, idTokenCalls: () => idTokens };
+}
+
+test("a stuck exchange times out, and the next notification starts a new exchange", async () => {
+  const h = stuckHarness(50);
+  await expect(h.notify({ channel: "c", text: "1" })).rejects.toThrow("dovecote token exchange timed out");
+  expect(await h.notify({ channel: "c", text: "2" })).toEqual({ ok: true, messageId: 7 });
+  expect(h.idTokenCalls()).toBe(2);
+  expect(h.calls.filter((c) => c.url.endsWith("/v1/notify"))).toHaveLength(1);
+});
+
+test("callers waiting on one stuck exchange all time out without exchanging again", async () => {
+  const h = stuckHarness(50);
+  const results = await Promise.allSettled([1, 2, 3, 4].map((i) => h.notify({ channel: "c", text: String(i) })).flat());
+  for (const r of results) {
+    expect(r.status).toBe("rejected");
+    expect(String((r as PromiseRejectedResult).reason)).toContain("dovecote token exchange timed out");
+  }
+  expect(h.idTokenCalls()).toBe(1);
+  expect(h.calls).toHaveLength(0);
+});

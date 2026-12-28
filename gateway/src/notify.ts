@@ -8,11 +8,15 @@ export interface NotifierDeps {
   getIdToken: () => Promise<string>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   now: () => number;
+  exchangeTimeoutMs?: number;
 }
 
 // dovecote lets each Worker exchange 5 times a minute, so a token is reused
 // until it has less than this left.
 const REFRESH_MARGIN_MS = 60_000;
+
+// A waiter gives up on a token exchange after this long.
+const EXCHANGE_TIMEOUT_MS = 5_000;
 
 interface CachedToken {
   token: string;
@@ -46,10 +50,29 @@ export function createNotifier(deps: NotifierDeps): (input: NotifyInput) => Prom
   async function token(): Promise<string> {
     if (cached && cached.expiresAt - deps.now() >= REFRESH_MARGIN_MS) return cached.token;
     // Concurrent calls share one exchange instead of each spending the limit.
-    pending ??= exchange()
-      .then((fresh) => (cached = fresh))
-      .finally(() => (pending = undefined));
-    return (await pending).token;
+    // A waiter that times out does not exchange again (same limit); it only
+    // clears this pending so the next request starts a fresh exchange.
+    const mine: Promise<CachedToken> = (pending ??= exchange()
+      .then((fresh) => {
+        // A late finish must not replace a newer pending's result.
+        if (pending === mine) cached = fresh;
+        return fresh;
+      })
+      .finally(() => {
+        if (pending === mine) pending = undefined;
+      }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        if (pending === mine) pending = undefined;
+        reject(new Error("dovecote token exchange timed out"));
+      }, deps.exchangeTimeoutMs ?? EXCHANGE_TIMEOUT_MS);
+    });
+    try {
+      return (await Promise.race([mine, timedOut])).token;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   return async (input) => {
