@@ -94,6 +94,7 @@ async function runRemote(
     env: ctx.env,
     fetchImpl: ctx.fetchImpl,
     now: ctx.now,
+    defaultTimeoutMs: ctx.globalFlags.timeout,
   });
 
   // Path: server-side admin (no userId) when --all; userId filter when --user;

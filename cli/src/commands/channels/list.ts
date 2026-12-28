@@ -15,6 +15,7 @@ export async function runChannelsList(ctx: CmdCtx): Promise<number> {
     env: ctx.env,
     fetchImpl: ctx.fetchImpl,
     now: ctx.now,
+    defaultTimeoutMs: ctx.globalFlags.timeout,
     configPath: ctx.configPath,
   });
 

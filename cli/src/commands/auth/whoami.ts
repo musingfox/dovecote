@@ -22,6 +22,7 @@ export async function runAuthWhoami(ctx: CmdCtx): Promise<number> {
     env: ctx.env,
     fetchImpl: ctx.fetchImpl,
     now: ctx.now,
+    defaultTimeoutMs: ctx.globalFlags.timeout,
   });
 
   let healthBody: any = null;

@@ -87,15 +87,28 @@ async function runTokenLogin(
   }
 
   const fetchImpl = ctx.fetchImpl ?? fetch;
+  // No time limit unless --timeout is given.
+  const timeoutMs = ctx.globalFlags.timeout;
+  const ctrl = new AbortController();
+  const timer = timeoutMs === undefined ? undefined : setTimeout(() => ctrl.abort(), timeoutMs);
   let res: Response;
   try {
     res = await fetchImpl(`${opts.serverUrl}/v1/auth/whoami`, {
       method: "GET",
       headers: { Authorization: `Bearer ${token}` },
+      signal: ctrl.signal,
     });
   } catch (e) {
+    if (ctrl.signal.aborted) {
+      throw new CliError(
+        ExitCode.UPSTREAM,
+        `Request timed out after ${timeoutMs}ms: /v1/auth/whoami`
+      );
+    }
     // Network/DNS failure — upstream unreachable, not an auth failure.
     throw new CliError(ExitCode.UPSTREAM, `whoami request failed: ${(e as Error).message}`);
+  } finally {
+    clearTimeout(timer);
   }
 
   if (res.status === 401) {
