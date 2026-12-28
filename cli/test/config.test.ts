@@ -30,6 +30,13 @@ test("configPath falls back to $HOME/.config", () => {
   expect(p.endsWith("/.config/dovecote/config.json") || p.includes("dovecote/config.json")).toBe(true);
 });
 
+test("configPath treats empty XDG_CONFIG_HOME as unset", () => {
+  const unset = configPath({} as any);
+  const empty = configPath({ XDG_CONFIG_HOME: "" } as any);
+  expect(empty).toBe(unset);
+  expect(empty.startsWith("/")).toBe(true);
+});
+
 test("readConfig returns null when no file exists", async () => {
   const p = join(tmpDir, "missing.json");
   expect(await readConfig(p)).toBeNull();

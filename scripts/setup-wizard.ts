@@ -652,7 +652,7 @@ async function step6_bootstrap(
   const { homedir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { promises: fsp } = await import("node:fs");
-  const cfgPath = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "dovecote", "config.json");
+  const cfgPath = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "dovecote", "config.json");
   const cfgDir = dirname(cfgPath);
   await fsp.mkdir(cfgDir, { recursive: true, mode: 0o700 });
   const cliCfg = {

@@ -102,7 +102,7 @@ function run(
 function readConfig():
   | { path: string; data: Record<string, unknown>; mode: number }
   | null {
-  const base = env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
+  const base = env.XDG_CONFIG_HOME || join(homedir(), ".config");
   const p = join(base, "dovecote", "config.json");
   if (!existsSync(p)) return null;
   try {
