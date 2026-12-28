@@ -83,7 +83,7 @@ if [[ "$OIDC_HTTP_CODE" != 2* ]]; then
 fi
 
 # Parse {"value":"<jwt>"} without jq — extract value of "value" key
-ID_TOKEN="$(grep -o '"value":"[^"]*"' "$OIDC_TMPFILE" | grep -o '"[^"]*"$' | tr -d '"')"
+ID_TOKEN="$(grep -o '"value":"[^"]*"' "$OIDC_TMPFILE" | grep -o '"[^"]*"$' | tr -d '"' || true)"
 if [[ -z "$ID_TOKEN" ]]; then
   echo "oidc-exchange: could not parse id_token from OIDC response" >&2
   exit 1
@@ -110,7 +110,7 @@ if [[ "$DVCT_HTTP_CODE" != 2* ]]; then
 fi
 
 # Parse {"token":"dvct_...",...} without jq
-DVCT_TOKEN="$(grep -o '"token":"[^"]*"' "$DVCT_TMPFILE" | grep -o '"[^"]*"$' | tr -d '"')"
+DVCT_TOKEN="$(grep -o '"token":"[^"]*"' "$DVCT_TMPFILE" | grep -o '"[^"]*"$' | tr -d '"' || true)"
 if [[ -z "$DVCT_TOKEN" ]]; then
   echo "oidc-exchange: could not parse token from dovecote response" >&2
   exit 1
