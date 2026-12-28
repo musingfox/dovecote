@@ -94,6 +94,12 @@ export interface TokenMetadata {
   createdAt: number;
   expiresAt: number;
   label?: string;
+  /**
+   * Set (ms) on the apitoken:<id> record when revocation has begun but not
+   * finished. A marked record counts as absent for every reader; it stays only
+   * so a retry can find the hash and user-index keys to finish deleting.
+   */
+  revokedAt?: number;
 }
 
 /**
@@ -339,6 +345,18 @@ export async function verifyToken(
     };
   }
 
+  // Revocation marks the id record first, so a revoke that died after that
+  // step must not leave the bearer usable. A missing id record is not a mark.
+  let idRecord: TokenMetadata | null;
+  try {
+    idRecord = (await env.OAUTH_KV.get(KV_NAMESPACE + metadata.tokenId, "json")) as TokenMetadata | null;
+  } catch (e) {
+    throw new KVWriteError(`Failed to read token from KV: ${(e as Error).message}`);
+  }
+  if (idRecord?.revokedAt !== undefined) {
+    return { kind: "invalid" };
+  }
+
   // Valid token found
   return {
     kind: "valid",
@@ -354,7 +372,8 @@ export async function verifyToken(
 }
 
 /**
- * Read a token's metadata by tokenId. Returns null if absent.
+ * Read a token's metadata by tokenId. Returns null if absent or if revocation
+ * has begun (see TokenMetadata.revokedAt).
  * Used by the renew handler to copy userId/scopes/label into the new token.
  */
 export async function getTokenMetadataByTokenId(
@@ -364,7 +383,9 @@ export async function getTokenMetadataByTokenId(
   const kvKey = KV_NAMESPACE + tokenId;
   const raw = await env.OAUTH_KV.get(kvKey, "json");
   if (!raw) return null;
-  return raw as TokenMetadata;
+  const record = raw as TokenMetadata;
+  if (record.revokedAt !== undefined) return null;
+  return record;
 }
 
 /**
@@ -442,7 +463,7 @@ export async function listUserTokens(
     })
   );
   const summaries = records
-    .filter((m): m is TokenMetadata => m !== null && m.expiresAt > now)
+    .filter((m): m is TokenMetadata => m !== null && m.revokedAt === undefined && m.expiresAt > now)
     .map(toSummary);
   summaries.sort((a, b) => b.createdAt - a.createdAt);
   return { tokens: summaries, truncated: !listed.list_complete };
@@ -475,69 +496,94 @@ export async function listAllTokens(
     )
   );
   const summaries = records
-    .filter((m): m is TokenMetadata => m !== null && m.expiresAt > now)
+    .filter((m): m is TokenMetadata => m !== null && m.revokedAt === undefined && m.expiresAt > now)
     .map(toSummary);
   summaries.sort((a, b) => b.createdAt - a.createdAt);
   return { tokens: summaries, truncated: !listed.list_complete };
 }
 
 /**
- * Delete only the old token entries (apitoken:<id> + apitoken_hash:<hash>),
- * given the previously fetched metadata. Caller is responsible for ordering
- * (e.g., renew should persist new keys via issueToken BEFORE calling this).
+ * Remove a token's three KV entries in an order that a retry can always finish:
+ *   1. overwrite apitoken:<id> with the same record plus `revokedAt` (same
+ *      remaining TTL) — from here every reader treats the token as gone;
+ *   2. delete apitoken_hash:<hash> (bearer verification);
+ *   3. delete apitoken_user:<userId>:<id> (listing index; KV.delete is a no-op
+ *      when absent, e.g. pre-backfill tokens);
+ *   4. delete apitoken:<id> last — it is how a retry finds the other keys.
+ *      Best effort only (see below); its failure does not throw.
+ * A failure at steps 1-3 throws; the state left behind is completed by calling
+ * this again (revokeToken keys off the marked record).
+ */
+async function removeTokenKeys(meta: TokenMetadata, env: Env): Promise<void> {
+  const now = Date.now();
+  const marked: TokenMetadata = { ...meta, revokedAt: meta.revokedAt ?? now };
+  // KV rejects TTLs under 60s; the marker is dropped by the final delete anyway.
+  const ttlSeconds = Math.max(60, Math.ceil((meta.expiresAt - now) / 1000));
+  try {
+    if (meta.revokedAt === undefined) {
+      await env.OAUTH_KV.put(KV_NAMESPACE + meta.tokenId, JSON.stringify(marked), {
+        expirationTtl: ttlSeconds,
+      });
+    }
+    await env.OAUTH_KV.delete(KV_HASH_NAMESPACE + meta.hash);
+    await env.OAUTH_KV.delete(KV_USER_NAMESPACE + meta.userId + ":" + meta.tokenId);
+  } catch (e) {
+    throw new KVWriteError(`Failed to delete token from KV: ${(e as Error).message}`);
+  }
+
+  // Best effort. Workers KV allows one write per second to the same key and
+  // answers 429 beyond that (https://developers.cloudflare.com/kv/api/write-key-value-pairs/,
+  // "Limits to KV writes to the same key"). Step 1 just wrote this key, and the
+  // docs do not say whether a delete counts, so this delete may be rejected.
+  // By now the token is already dead for the bearer and bound-grant paths and
+  // its hash and index are gone, so a failure must not fail the revocation:
+  // the marked record then lives until its TTL expires or the next revoke
+  // clears it.
+  try {
+    await env.OAUTH_KV.delete(KV_NAMESPACE + meta.tokenId);
+  } catch (e) {
+    console.warn(
+      `token ${meta.tokenId}: revoked, but deleting its marked apitoken record failed: ${(e as Error).message}`
+    );
+  }
+}
+
+/**
+ * Delete only the old token entries (apitoken:<id> + apitoken_hash:<hash> +
+ * per-user index), given the previously fetched metadata. Caller is responsible
+ * for ordering (e.g., renew should persist new keys via issueToken BEFORE
+ * calling this). Deletion order: see removeTokenKeys.
  */
 export async function deleteTokenEntries(
   meta: TokenMetadata,
   env: Env
 ): Promise<void> {
-  try {
-    await env.OAUTH_KV.delete(KV_NAMESPACE + meta.tokenId);
-    await env.OAUTH_KV.delete(KV_HASH_NAMESPACE + meta.hash);
-    // Best-effort delete of the per-user index. KV.delete is a no-op when the
-    // key is absent (e.g., pre-backfill token), so no extra existence check.
-    await env.OAUTH_KV.delete(KV_USER_NAMESPACE + meta.userId + ":" + meta.tokenId);
-  } catch (e) {
-    throw new KVWriteError(`Failed to delete old token: ${(e as Error).message}`);
-  }
+  await removeTokenKeys(meta, env);
 }
 
 /**
- * Revoke a token by tokenId.
- * 
+ * Revoke a token by tokenId. Safe to retry after a mid-way failure: a record
+ * already marked revoked is finished off and reported as revoked.
+ *
  * @param params - Revocation parameters
  * @param params.tokenId - The tokenId to revoke
  * @param params.env - Environment with OAUTH_KV
  * @returns RevokeResult with revoked boolean
- * @throws KVWriteError - if KV delete operation fails
+ * @throws KVWriteError - if KV write or delete operation fails
  */
 export async function revokeToken(
   params: { tokenId: string; env: Env },
   env: Env
 ): Promise<RevokeResult> {
-  const kvKeyTokenId = KV_NAMESPACE + params.tokenId;
-  const kvKeyHash = KV_HASH_NAMESPACE; // We need the hash to delete this
-
-  // First, get the token metadata to find the hash
-  const metadataStr = await env.OAUTH_KV.get(kvKeyTokenId, "json");
+  // Raw read on purpose: getTokenMetadataByTokenId hides marked records.
+  const metadataStr = await env.OAUTH_KV.get(KV_NAMESPACE + params.tokenId, "json");
 
   if (!metadataStr) {
     // Token not found, nothing to revoke
     return { revoked: false };
   }
 
-  const metadata = metadataStr as TokenMetadata;
-  const kvKeyHashValue = KV_HASH_NAMESPACE + metadata.hash;
-  const kvKeyUserIndex = KV_USER_NAMESPACE + metadata.userId + ":" + metadata.tokenId;
-
-  // Delete all three keys. The per-user index delete is best-effort (no-op when
-  // the key is absent on pre-backfill tokens) — KV.delete swallows missing keys.
-  try {
-    await env.OAUTH_KV.delete(kvKeyTokenId);
-    await env.OAUTH_KV.delete(kvKeyHashValue);
-    await env.OAUTH_KV.delete(kvKeyUserIndex);
-  } catch (e) {
-    throw new KVWriteError(`Failed to delete token from KV: ${(e as Error).message}`);
-  }
+  await removeTokenKeys(metadataStr as TokenMetadata, env);
 
   return {
     revoked: true,
