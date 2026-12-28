@@ -22,13 +22,15 @@ export class TelegramProvider implements ChannelProvider {
     const hasText = content.text !== undefined;
     const hasEmbed = content.embed !== undefined;
 
+    const rejected: SendResult = {
+      success: false,
+      channel: this.channelId,
+      error: "Telegram requires text or embed content",
+      rejected: true,
+    };
+
     if (!hasText && !hasEmbed) {
-      return {
-        success: false,
-        channel: this.channelId,
-        error: "Telegram requires text or embed content",
-        rejected: true,
-      };
+      return rejected;
     }
 
     let body: Record<string, unknown>;
@@ -55,6 +57,12 @@ export class TelegramProvider implements ChannelProvider {
         parse_mode: "HTML",
         disable_web_page_preview: true,
       };
+    }
+
+    // Schema-valid input can still render to nothing (image/footer-only or
+    // empty embed, empty text); Telegram would answer 400, so reject here.
+    if ((body.text as string).trim() === "") {
+      return rejected;
     }
 
     try {
