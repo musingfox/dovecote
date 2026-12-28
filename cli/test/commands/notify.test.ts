@@ -374,3 +374,31 @@ test("notify --dry-run prints content and skips HTTP", async () => {
   expect(called).toBe(false);
   expect(out.join("")).toContain("dry-run");
 });
+
+for (const status of [400, 403, 409, 422]) {
+  test(`notify --retry 3 does not retry unhandled ${status} → one request, exit 7`, async () => {
+    let calls = 0;
+    const sleeps: number[] = [];
+    const err: string[] = [];
+    const code = await runNotify(
+      {
+        argv: ["ops", "--text", "hi", "--retry", "3"],
+        globalFlags: { json: false, quiet: false, verbose: false },
+        env: { HOME: "/no" },
+        stdout: () => {},
+        stderr: (s) => err.push(s),
+        configPath: cfgPath,
+        fetchImpl: ((async () => {
+          calls++;
+          return new Response("bad input", { status });
+        }) as unknown as typeof fetch),
+      },
+      { sleep: async (ms) => { sleeps.push(ms); } }
+    );
+    // 403 is handled earlier with FORBIDDEN; the rest keep the UPSTREAM contract.
+    expect(code).toBe(status === 403 ? ExitCode.FORBIDDEN : ExitCode.UPSTREAM);
+    expect(calls).toBe(1);
+    expect(sleeps).toEqual([]);
+    if (status !== 403) expect(err.join("")).toContain("bad input");
+  });
+}
