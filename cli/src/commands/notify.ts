@@ -4,7 +4,7 @@ import type { CmdCtx } from "../main.ts";
 import { CliError, ExitCode } from "../exit-codes.ts";
 import { parseCommandArgs } from "../argv.ts";
 import { readConfig, resolveServerUrl } from "../config.ts";
-import { createHttpClient } from "../http.ts";
+import { createHttpClient, ResponseBodyError } from "../http.ts";
 import { parseRetryAfter } from "../retry-after.ts";
 
 export interface NotifyDeps {
@@ -177,6 +177,14 @@ export async function runNotify(ctx: CmdCtx, deps: NotifyDeps = {}): Promise<num
       if (e instanceof CliError && e.code === ExitCode.TOKEN_EXPIRED) {
         ctx.stderr(`${e.message}\n`);
         return ExitCode.TOKEN_EXPIRED;
+      }
+      // The server answered 2xx but the body was lost: the message is likely
+      // sent, so a retry would duplicate it.
+      if (e instanceof ResponseBodyError) {
+        ctx.stderr(
+          `Notify failed: server replied HTTP ${e.status} but the response was not fully read; the notification may already have been sent, not retrying (${e.message})\n`
+        );
+        return e.code;
       }
       if (attempt < retry) {
         await doSleep(backoffMs(attempt));

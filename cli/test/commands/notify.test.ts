@@ -402,3 +402,37 @@ for (const status of [400, 403, 409, 422]) {
     if (status !== 403) expect(err.join("")).toContain("bad input");
   });
 }
+
+test("notify: 2xx headers then stuck body with --retry 3 sends once and does not retry", async () => {
+  let calls = 0;
+  const stderr: string[] = [];
+  const sleeps: number[] = [];
+  const code = await runNotify(
+    {
+      argv: ["ops", "--text", "hi", "--retry", "3"],
+      globalFlags: { json: false, quiet: false, verbose: false, timeout: 50 },
+      env: { HOME: "/no" },
+      stdout: () => {},
+      stderr: (s) => stderr.push(s),
+      configPath: cfgPath,
+      fetchImpl: ((async (_u: any, init?: RequestInit) => {
+        calls++;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => {
+              const e = new Error("aborted");
+              e.name = "AbortError";
+              controller.error(e);
+            });
+          },
+        });
+        return new Response(body, { status: 200 });
+      }) as unknown as typeof fetch),
+    },
+    { sleep: async (ms) => { sleeps.push(ms); } }
+  );
+  expect(calls).toBe(1);
+  expect(sleeps).toEqual([]);
+  expect(code).toBe(ExitCode.UPSTREAM);
+  expect(stderr.join("")).toContain("may already have been sent");
+});
