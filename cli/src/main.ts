@@ -49,7 +49,7 @@ Global flags:
   --json              JSON output
   --quiet, -q         Suppress non-error stderr
   --verbose, -v       Verbose stderr
-  --timeout <ms>      Override default 30s timeout
+  --timeout <ms>      Override default 30s timeout (whole ms, 1-2147483647)
 `;
 
 /**
