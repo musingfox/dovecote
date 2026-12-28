@@ -2,7 +2,7 @@ import type { CmdCtx } from "../../main.ts";
 import { CliError, ExitCode } from "../../exit-codes.ts";
 import { parseCommandArgs } from "../../argv.ts";
 import { readConfig, resolveServerUrl } from "../../config.ts";
-import { createHttpClient } from "../../http.ts";
+import { assertSuccessStatus, createHttpClient } from "../../http.ts";
 
 export async function runChannelsTest(ctx: CmdCtx): Promise<number> {
   const { positionals } = parseCommandArgs(ctx.argv, {});
@@ -45,6 +45,7 @@ export async function runChannelsTest(ctx: CmdCtx): Promise<number> {
     ctx.stderr(`Server error: ${res.status}\n`);
     return ExitCode.UPSTREAM;
   }
+  assertSuccessStatus(res, "channels test");
   const parsed = res.json<any>();
   ctx.stdout(`Probe sent: messageId=${parsed.messageId ?? "(none)"}\n`);
   return ExitCode.OK;

@@ -25,7 +25,7 @@ export async function runPing(ctx: CmdCtx): Promise<number> {
   let body: any;
   try {
     const res = await client.request({ path: "/health", noAuth: true });
-    if (res.status >= 500) {
+    if (res.status < 200 || res.status >= 300) {
       ctx.stderr(`Server unreachable: HTTP ${res.status}\n`);
       return ExitCode.UPSTREAM;
     }

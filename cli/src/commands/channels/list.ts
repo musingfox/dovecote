@@ -2,7 +2,7 @@ import type { CmdCtx } from "../../main.ts";
 import { CliError, ExitCode } from "../../exit-codes.ts";
 import { parseCommandArgs } from "../../argv.ts";
 import { readConfig, resolveServerUrl } from "../../config.ts";
-import { createHttpClient } from "../../http.ts";
+import { assertSuccessStatus, createHttpClient } from "../../http.ts";
 
 export async function runChannelsList(ctx: CmdCtx): Promise<number> {
   const { values } = parseCommandArgs(ctx.argv, { json: { type: "boolean" } });
@@ -41,6 +41,7 @@ export async function runChannelsList(ctx: CmdCtx): Promise<number> {
     ctx.stderr(`Server error: ${res.status}\n`);
     return ExitCode.UPSTREAM;
   }
+  assertSuccessStatus(res, "channels list");
   const parsed = res.json<{
     channels: { id?: string; name: string; type?: string; service?: string }[];
   }>();

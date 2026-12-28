@@ -2,7 +2,7 @@ import type { CmdCtx } from "../../main.ts";
 import { CliError, ExitCode } from "../../exit-codes.ts";
 import { parseCommandArgs } from "../../argv.ts";
 import { readConfig, resolveServerUrl, clearConfig } from "../../config.ts";
-import { createHttpClient } from "../../http.ts";
+import { assertSuccessStatus, createHttpClient } from "../../http.ts";
 
 export async function runTokensRevoke(ctx: CmdCtx): Promise<number> {
   const { positionals } = parseCommandArgs(ctx.argv, {});
@@ -43,6 +43,8 @@ export async function runTokensRevoke(ctx: CmdCtx): Promise<number> {
     ctx.stderr(`Server error: ${res.status}\n`);
     return ExitCode.UPSTREAM;
   }
+  // Must come before the local-config clear: a failed revoke leaves it alone.
+  assertSuccessStatus(res, "tokens revoke");
 
   // If revoked id matches local, clear config.
   const localMatch =

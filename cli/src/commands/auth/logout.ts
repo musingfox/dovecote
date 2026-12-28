@@ -58,6 +58,14 @@ export async function runAuthLogout(ctx: CmdCtx): Promise<number> {
     );
     return ExitCode.OK;
   }
+  if (res && res.status !== 404 && (res.status < 200 || res.status >= 300)) {
+    ctx.stderr(
+      `Config cleared locally, but the token was not revoked on the server: HTTP ${res.status}. ` +
+        `Token ${tok.tokenId} stays valid until an admin runs ` +
+        `\`dovecote tokens revoke ${tok.tokenId}\` or it expires.\n`
+    );
+    return ExitCode.UPSTREAM;
+  }
   ctx.stdout("Logged out.\n");
   return ExitCode.OK;
 }

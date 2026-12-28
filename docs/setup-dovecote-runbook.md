@@ -112,8 +112,8 @@ Code signing is tracked in [ADR 0004](./decisions/0004-cli-binary-signing-direct
 - Composite-action input defaults cannot reference `${{ env.* }}` — GitHub validates input defaults at template-resolution time before env is populated.
 - Fixed in `cli-v0.1.0`. If you see it on an older ref, bump the pin.
 
-### `dovecote notify` fails with `status=401` but `dovecote ping` works
-- `dovecote ping` probes the unauthenticated `/health` endpoint, so it succeeds even without a token. `dovecote tokens list --remote` and `dovecote channels list` check the token: each exits 9 (`Session expired`) on any 401.
+### `dovecote notify` exits 9 (`Session expired`) but `dovecote ping` works
+- `dovecote ping` probes the unauthenticated `/health` endpoint, so it succeeds even without a token. Every command that sends an authenticated request (`notify`, `channels list|test`, `tokens create|list --remote|revoke`) checks the token: each exits 9 (`Session expired`) on any 401, and exits 7 with the HTTP status on stderr for any other non-2xx it has no specific handling for.
 - The CLI installed but `DOVECOTE_TOKEN` was not exported into the step's env. Verify the secret is set on the repo / org AND that it was passed as the `with: token:` input. A step-level `env: DOVECOTE_TOKEN:` on the action step only reaches the action's own steps, not the later `dovecote` steps.
 
 ### `dovecote notify` 401 + token looks correct
