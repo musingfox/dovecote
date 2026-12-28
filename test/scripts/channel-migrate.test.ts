@@ -366,3 +366,31 @@ test("ChannelMigrateWritesKvRecords: an unreadable --file exits 1 with no writes
   expect(calls).toHaveLength(0);
   expect(err.join("\n")).toContain("could not read input");
 });
+
+/** An instance id that makes the full `<service>-<id>` exactly `total` characters. */
+function idForTotal(service: string, total: number): string {
+  return "a".repeat(total - service.length - 1);
+}
+
+test("ChannelMigrateWritesKvRecords: a telegram channel id of exactly 80 characters plans, 81 is rejected", () => {
+  const ok = idForTotal("telegram", 80);
+  const plan = planMigration({ telegram: [{ id: ok, botToken: "t", chatId: "c" }] });
+  expect("writes" in plan && plan.writes[0]?.key).toBe(`channel:telegram-${ok}`);
+
+  const long = idForTotal("telegram", 81);
+  expect(planMigration({ telegram: [{ id: long, botToken: "t", chatId: "c" }] })).toEqual({
+    errors: [`channel:telegram-${long}: channel id longer than 80 characters`],
+  });
+});
+
+test("ChannelMigrateWritesKvRecords: a discord channel id of exactly 80 characters plans, 81 is rejected", () => {
+  const webhookUrl = "https://discord.com/api/webhooks/1/t";
+  const ok = idForTotal("discord", 80);
+  const plan = planMigration({ discord: [{ id: ok, webhookUrl }] });
+  expect("writes" in plan && plan.writes[0]?.key).toBe(`channel:discord-${ok}`);
+
+  const long = idForTotal("discord", 81);
+  expect(planMigration({ discord: [{ id: long, webhookUrl }] })).toEqual({
+    errors: [`channel:discord-${long}: channel id longer than 80 characters`],
+  });
+});

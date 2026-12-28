@@ -233,3 +233,31 @@ test("ChannelAddWritesKvRecord: a failing put surfaces the cf error and exits 1"
   expect(await runChannelAdd(["--env", "staging"], runner, h.io)).toBe(1);
   expect(h.err.join("\n")).toContain("boom");
 });
+
+/** An instance id that makes the full `<service>-<id>` exactly `total` characters. */
+function idForTotal(service: string, total: number): string {
+  return "a".repeat(total - service.length - 1);
+}
+
+const TOO_LONG = { error: "channel id longer than 80 characters" };
+
+test("ChannelAddWritesKvRecord: a telegram channel id of exactly 80 characters is accepted, 81 is refused", () => {
+  const ok = idForTotal("telegram", 80);
+  expect(buildChannelWrite("telegram", { id: ok, botToken: "t", chatId: "c" })).toMatchObject({
+    key: `channel:telegram-${ok}`,
+  });
+  expect(
+    buildChannelWrite("telegram", { id: idForTotal("telegram", 81), botToken: "t", chatId: "c" }),
+  ).toEqual(TOO_LONG);
+});
+
+test("ChannelAddWritesKvRecord: a discord channel id of exactly 80 characters is accepted, 81 is refused", () => {
+  const webhookUrl = "https://discord.com/api/webhooks/1/t";
+  const ok = idForTotal("discord", 80);
+  expect(buildChannelWrite("discord", { id: ok, webhookUrl })).toMatchObject({
+    key: `channel:discord-${ok}`,
+  });
+  expect(buildChannelWrite("discord", { id: idForTotal("discord", 81), webhookUrl })).toEqual(
+    TOO_LONG,
+  );
+});

@@ -20,7 +20,7 @@ import type {
 } from "./types.js";
 import { telegramAdapter } from "./telegram.js";
 import { discordAdapter } from "./discord.js";
-import { splitChannelId, channelKey, CHANNEL_KEY_PREFIX } from "./utils.js";
+import { splitChannelId, channelKey, CHANNEL_ID_REGEX, CHANNEL_KEY_PREFIX } from "./utils.js";
 
 const adapters: ServiceAdapter[] = [
   telegramAdapter as ServiceAdapter,
@@ -28,13 +28,6 @@ const adapters: ServiceAdapter[] = [
 ];
 
 const adapterMap = new Map<string, ServiceAdapter>(adapters.map((a) => [a.service, a]));
-
-/**
- * Conservative charset guard applied before any KV read, mirroring
- * `readUserRecord` — an attacker-supplied channel id must never be able to
- * probe arbitrary KV entries.
- */
-const CHANNEL_ID_REGEX = /^[a-z0-9][a-z0-9-]{0,79}$/;
 
 export interface ChannelRecord {
   service: string;
