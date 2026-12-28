@@ -26,24 +26,43 @@ export interface MainDeps {
   now?: () => number;
 }
 
-const HELP_TEXT = `dovecote ${CLI_VERSION}
+export const HELP_TEXT = `dovecote ${CLI_VERSION}
 
 Usage: dovecote <command> [options]
 
 Commands:
   auth login          Store a dvct_* token read from stdin
+                      --server-url <url>     override the server URL
+                      --token                accepted for compatibility; stdin is always read
   auth logout         Clear config; revoke the token if it has dovecote:admin
   auth whoami         Show current identity and server reachability
-  notify <channel>    Send a notification (--text|--stdin|--embed-json)
+                      --json                 JSON output
+  notify <channel>    Send a notification (one of --text, --stdin, --embed-json, --image required)
+                      --text <string>        message text
+                      --stdin                read message text from stdin
+                      --embed-json <json>    send a JSON embed payload
+                      --image <path>         attach an image (may be used alone)
+                      --attach <path>        attach a file
+                      --retry <n>            max attempts on retryable failures (default 1)
+                      --dry-run              validate and print the request without sending
   channels list       List configured channels
+                      --json                 JSON output
   channels test <ch>  Send a probe message to a channel
   tokens create       Mint a new dvct_* token
+                      --scope <scope>        (required, repeatable) scope to grant
+                      --expires <ttl>        7d, 30d, 60d or 90d
+                      --label <text>         human-readable label
+                      --user <userId>        user to mint for (default: operator)
   tokens list         Show locally-stored tokens
+                      --json                 JSON output
                       --remote               query server for live token list
                       --user=<userId>        (with --remote) filter by user
                       --all                  (with --remote, admin only) list all users
   tokens revoke <id>  Revoke a token by id
   ping                Probe server reachability + version
+                      --server-url <url>     override the server URL
+
+Run any command with --help or -h to show this text.
 
 Global flags:
   --json              JSON output
@@ -78,6 +97,13 @@ export async function runMain(deps: MainDeps): Promise<number> {
   }
   if (command === "--version" || command === "version") {
     stdout(`${CLI_VERSION}\n`);
+    return ExitCode.OK;
+  }
+
+  // `auth login` has its own help (AUTH_LOGIN_HELP); let it handle --help itself.
+  const isAuthLogin = command === "auth" && subcommand === "login";
+  if (!isAuthLogin && [subcommand, ...rest].some((a) => a === "--help" || a === "-h")) {
+    stdout(HELP_TEXT);
     return ExitCode.OK;
   }
 
