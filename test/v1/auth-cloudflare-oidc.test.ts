@@ -3,7 +3,7 @@
  * Signatures are verified by jose for real; only the JWKS fetch is replaced.
  */
 
-import { test, expect, mock, beforeAll } from "bun:test";
+import { test, expect, mock, beforeAll, afterEach } from "bun:test";
 import { Hono } from "hono";
 import * as jose from "jose";
 import { createAuthCloudflareOidcApp } from "../../src/auth-cloudflare-oidc.js";
@@ -12,6 +12,9 @@ import { checkRateLimit } from "../../src/auth/rate-limit.js";
 import type { OidcIssuerConfig } from "../../src/auth/oidc-config.js";
 import type { Env } from "../../src/types.js";
 import { MockKV } from "../helpers/mock-kv.js";
+import { freezeAtMinuteStart, restoreClock } from "../helpers/freeze-minute.js";
+
+afterEach(restoreClock);
 
 const ACCOUNT = "a".repeat(32);
 const ISSUER = `https://oidc.cloudflare.com/accounts/${ACCOUNT}`;
@@ -178,6 +181,7 @@ test.each([["{"], ["{}"], [""]])("body %p is 400, not the bearer middleware's 40
 });
 
 test("the limit is counted per Worker, so refused callers cannot use it up", async () => {
+  freezeAtMinuteStart();
   const { exchange } = setup();
   for (let i = 0; i < 6; i++) await exchange(await sign({ sub: `worker:${OTHER_WORKER}` }));
   for (let i = 0; i < 5; i++) expect((await exchange(await sign())).status).toBe(201);

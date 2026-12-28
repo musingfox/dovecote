@@ -7,22 +7,24 @@ export interface RateLimitResult {
 
 /**
  * Check rate limit for endpoints (Contract A, extended for RateLimit-Namespace)
- * - configurable requests per 60 seconds per IP
+ * - configurable requests per fixed 60-second window (aligned to the minute) per IP
  * - Fail-open on KV errors (don't block on infrastructure issues)
  *
  * @param kv - KVNamespace for storing counters
  * @param ip - Client IP address
  * @param namespace - Rate limit namespace (default: "revoke" for backward compat)
- * @param limit - Maximum requests allowed per 60 seconds (default: 5)
+ * @param limit - Maximum requests allowed per 60-second window (default: 5)
+ * @param now - Current time in ms; selects the window (default: Date.now())
  * @returns Promise resolving to allowed status and current count
  */
 export async function checkRateLimit(
   kv: KVNamespace,
   ip: string,
   namespace: string = "revoke",
-  limit: number = 5
+  limit: number = 5,
+  now: number = Date.now()
 ): Promise<RateLimitResult> {
-  const key = `rl:${namespace}:${ip}`;
+  const key = `rl:${namespace}:${ip}:${Math.floor(now / 60000)}`;
 
   try {
     // Get current count
