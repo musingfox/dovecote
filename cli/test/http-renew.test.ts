@@ -248,3 +248,211 @@ test("request times out via AbortController after timeoutMs", async () => {
     expect((e as CliError).message).toContain("timed out");
   }
 });
+
+function newTokenConfig(serverUrl: string) {
+  return {
+    serverUrl,
+    tokens: [
+      {
+        tokenId: "tid_other",
+        token: "dvct_OTHER",
+        userId: "operator",
+        scopes: ["dovecote:notify"],
+        expiresAt: NOW + 90 * 86400 * 1000,
+        label: "cli",
+      },
+    ],
+  };
+}
+
+test("concurrent renew: renew 401 and config now holds another tokenId → request uses the new token", async () => {
+  await writeConfig(baseConfig, cfgPath);
+  const auths: string[] = [];
+  const fetchImpl = makeFetch(async (url, init) => {
+    if (url.includes("/renew")) {
+      // Another process renewed and wrote back while ours was in flight.
+      await writeConfig(newTokenConfig("https://example.com"), cfgPath);
+      return new Response(
+        JSON.stringify({ error: "unauthorized", error_description: "expired_token" }),
+        { status: 401 }
+      );
+    }
+    const auth = (init?.headers as Record<string, string>).Authorization!;
+    auths.push(auth);
+    if (auth === "Bearer dvct_OTHER") {
+      return new Response(JSON.stringify({ channels: [] }), { status: 200 });
+    }
+    return new Response(
+      JSON.stringify({ error: "unauthorized", error_description: "expired_token" }),
+      { status: 401 }
+    );
+  });
+  const client = createHttpClient({
+    serverUrl: "https://example.com",
+    config: baseConfig,
+    configPath: cfgPath,
+    env: {},
+    fetchImpl,
+    now: () => NOW,
+  });
+  const res = await client.request({ path: "/v1/channels" });
+  expect(res.status).toBe(200);
+  expect(auths).toEqual(["Bearer dvct_OTHER"]);
+});
+
+test("concurrent renew: renew 404 and config now holds another tokenId → request uses the new token", async () => {
+  await writeConfig(baseConfig, cfgPath);
+  const auths: string[] = [];
+  const fetchImpl = makeFetch(async (url, init) => {
+    if (url.includes("/renew")) {
+      await writeConfig(newTokenConfig("https://example.com"), cfgPath);
+      return new Response("not found", { status: 404 });
+    }
+    auths.push((init?.headers as Record<string, string>).Authorization!);
+    return new Response(JSON.stringify({ channels: [] }), { status: 200 });
+  });
+  const client = createHttpClient({
+    serverUrl: "https://example.com",
+    config: baseConfig,
+    configPath: cfgPath,
+    env: {},
+    fetchImpl,
+    now: () => NOW,
+  });
+  await client.request({ path: "/v1/channels" });
+  expect(auths).toEqual(["Bearer dvct_OTHER"]);
+});
+
+test("concurrent renew: config written by another process shortly after the 401 is still picked up", async () => {
+  await writeConfig(baseConfig, cfgPath);
+  const auths: string[] = [];
+  const fetchImpl = makeFetch(async (url, init) => {
+    if (url.includes("/renew")) {
+      setTimeout(() => {
+        void writeConfig(newTokenConfig("https://example.com"), cfgPath);
+      }, 150);
+      return new Response("unauthorized", { status: 401 });
+    }
+    auths.push((init?.headers as Record<string, string>).Authorization!);
+    return new Response(JSON.stringify({ channels: [] }), { status: 200 });
+  });
+  const client = createHttpClient({
+    serverUrl: "https://example.com",
+    config: baseConfig,
+    configPath: cfgPath,
+    env: {},
+    fetchImpl,
+    now: () => NOW,
+  });
+  await client.request({ path: "/v1/channels" });
+  expect(auths).toEqual(["Bearer dvct_OTHER"]);
+});
+
+test("concurrent renew: renew 401 and config unchanged → old token sent, exit 9 as before", async () => {
+  await writeConfig(baseConfig, cfgPath);
+  const auths: string[] = [];
+  const fetchImpl = makeFetch(async (url, init) => {
+    if (url.includes("/renew")) return new Response("unauthorized", { status: 401 });
+    auths.push((init?.headers as Record<string, string>).Authorization!);
+    return new Response(
+      JSON.stringify({ error: "unauthorized", error_description: "expired_token" }),
+      { status: 401 }
+    );
+  });
+  const client = createHttpClient({
+    serverUrl: "https://example.com",
+    config: baseConfig,
+    configPath: cfgPath,
+    env: {},
+    fetchImpl,
+    now: () => NOW,
+  });
+  try {
+    await client.request({ path: "/v1/channels" });
+    throw new Error("expected throw");
+  } catch (e) {
+    expect(e).toBeInstanceOf(CliError);
+    expect((e as CliError).code).toBe(ExitCode.TOKEN_EXPIRED);
+  }
+  expect(auths).toEqual(["Bearer dvct_old"]);
+});
+
+test("concurrent renew: config now points at another serverUrl → its token is never sent", async () => {
+  await writeConfig(baseConfig, cfgPath);
+  const auths: string[] = [];
+  const fetchImpl = makeFetch(async (url, init) => {
+    if (url.includes("/renew")) {
+      await writeConfig(newTokenConfig("https://other.example.org"), cfgPath);
+      return new Response("unauthorized", { status: 401 });
+    }
+    auths.push((init?.headers as Record<string, string>).Authorization!);
+    return new Response(
+      JSON.stringify({ error: "unauthorized", error_description: "expired_token" }),
+      { status: 401 }
+    );
+  });
+  const client = createHttpClient({
+    serverUrl: "https://example.com",
+    config: baseConfig,
+    configPath: cfgPath,
+    env: {},
+    fetchImpl,
+    now: () => NOW,
+  });
+  try {
+    await client.request({ path: "/v1/channels" });
+    throw new Error("expected throw");
+  } catch (e) {
+    expect(e).toBeInstanceOf(CliError);
+    expect((e as CliError).code).toBe(ExitCode.TOKEN_EXPIRED);
+  }
+  expect(auths).toEqual(["Bearer dvct_old"]);
+});
+
+test("auto-renew: config dir not writable → stderr warning without the token, request still sent with new token", async () => {
+  const dir = join(tmpDir, "ro");
+  await fs.mkdir(dir);
+  const roPath = join(dir, "config.json");
+  await writeConfig(baseConfig, roPath);
+  await fs.chmod(dir, 0o500);
+  try {
+    const auths: string[] = [];
+    const fetchImpl = makeFetch(async (url, init) => {
+      if (url.endsWith("/v1/tokens/tid_old/renew")) {
+        return new Response(
+          JSON.stringify({
+            token: "dvct_NEW",
+            tokenId: "tid_new",
+            userId: "operator",
+            scopes: ["dovecote:notify"],
+            expiresAt: NOW + 90 * 86400 * 1000,
+          }),
+          { status: 201 }
+        );
+      }
+      auths.push((init?.headers as Record<string, string>).Authorization!);
+      return new Response(JSON.stringify({ channels: [] }), { status: 200 });
+    });
+    const err: string[] = [];
+    const client = createHttpClient({
+      serverUrl: "https://example.com",
+      config: baseConfig,
+      configPath: roPath,
+      env: {},
+      fetchImpl,
+      now: () => NOW,
+      stderr: (s: string) => err.push(s),
+    });
+    const res = await client.request({ path: "/v1/channels" });
+    expect(res.status).toBe(200);
+    expect(auths).toEqual(["Bearer dvct_NEW"]);
+    const out = err.join("");
+    expect(out).toContain("Warning");
+    expect(out).toContain(roPath);
+    expect(out).toContain("EACCES");
+    expect(out).toContain("dovecote auth login");
+    expect(out).not.toContain("dvct_");
+  } finally {
+    await fs.chmod(dir, 0o700);
+  }
+});

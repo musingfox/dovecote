@@ -92,6 +92,7 @@ export async function runNotify(ctx: CmdCtx, deps: NotifyDeps = {}): Promise<num
     fetchImpl: ctx.fetchImpl,
     now: ctx.now,
     defaultTimeoutMs: ctx.globalFlags.timeout,
+    stderr: ctx.stderr,
     configPath: ctx.configPath,
   });
 

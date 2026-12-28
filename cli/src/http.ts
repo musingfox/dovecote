@@ -2,6 +2,8 @@ import { CliError, ExitCode } from "./exit-codes.ts";
 import {
   type CliConfig,
   type ActiveToken,
+  configPath as defaultConfigPath,
+  readConfig,
   writeConfig,
   resolveActiveToken,
 } from "./config.ts";
@@ -40,6 +42,10 @@ export const AUTO_RENEW_THRESHOLD_MS = 14 * 24 * 60 * 60 * 1000;
  */
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
+/** Re-reads of the config after a rejected renew, and the pause between them. */
+const RENEW_REREAD_ATTEMPTS = 5;
+const RENEW_REREAD_INTERVAL_MS = 100;
+
 /**
  * Fallback for statuses a command has no specific handling for: 401 exits as
  * unauthorized, any other non-2xx as a failed request. Throws a CliError so
@@ -72,6 +78,8 @@ export interface HttpClientDeps {
   now?: () => number;
   /** Per-request timeout in ms when a request sets none (default 30s). Not applied to auto-renew. */
   defaultTimeoutMs?: number;
+  /** Where warnings go (default process.stderr). */
+  stderr?: (s: string) => void;
 }
 
 /**
@@ -86,6 +94,8 @@ export function createHttpClient(deps: HttpClientDeps) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
   let currentConfig: CliConfig | null = deps.config;
+  // Only a config for this same server may supply a replacement token.
+  const startServerUrl = deps.config?.serverUrl;
 
   async function request(opts: RequestOptions): Promise<HttpResponse> {
     // Auto-renew step (only for config-sourced tokens, not env-sourced).
@@ -188,6 +198,11 @@ export function createHttpClient(deps: HttpClientDeps) {
         }
       );
       clearTimeout(renewTimer);
+      if (res.status === 401 || res.status === 404) {
+        // Another process may have renewed first, invalidating our token.
+        await adoptConcurrentRenewal(active.tokenId);
+        return;
+      }
       if (!res.ok) return; // swallow non-2xx
       const text = await res.text();
       const parsed = JSON.parse(text) as {
@@ -214,12 +229,43 @@ export function createHttpClient(deps: HttpClientDeps) {
         };
         try {
           await writeConfig(currentConfig, deps.configPath);
-        } catch {
-          // Config write failure shouldn't abort the main request.
+        } catch (e: any) {
+          // Config write failure shouldn't abort the main request, but the
+          // next run would fail with the old (now invalidated) token.
+          const path = deps.configPath ?? defaultConfigPath(deps.env ?? process.env);
+          const warn = deps.stderr ?? ((m: string) => process.stderr.write(m));
+          warn(
+            `Warning: token was renewed but the new token could not be saved to ${path} ` +
+              `(${e?.message ?? e}); the next run will need \`dovecote auth login\`\n`
+          );
         }
       }
     } catch {
       // Renew network/5xx failure swallowed — original request proceeds.
+    }
+  }
+
+  /**
+   * Re-read the config file looking for a token another process renewed and
+   * wrote back. Adopt it only if its tokenId differs from ours and it belongs
+   * to the same server this process started with.
+   */
+  async function adoptConcurrentRenewal(ownTokenId: string): Promise<void> {
+    for (let i = 0; i < RENEW_REREAD_ATTEMPTS; i++) {
+      if (i > 0) {
+        await new Promise((r) => setTimeout(r, RENEW_REREAD_INTERVAL_MS));
+      }
+      let fresh: CliConfig | null;
+      try {
+        fresh = await readConfig(deps.configPath);
+      } catch {
+        continue; // unreadable or mid-write; try again
+      }
+      const t = fresh?.tokens[0];
+      if (fresh && t && t.tokenId !== ownTokenId && fresh.serverUrl === startServerUrl) {
+        currentConfig = fresh;
+        return;
+      }
     }
   }
 
