@@ -574,3 +574,42 @@ test("tokens list --remote truncated:true → stderr warning", async () => {
   expect(code).toBe(ExitCode.OK);
   expect(err.join("")).toContain("truncated");
 });
+
+test("tokens revoke with revoked:false → exit 4, no Revoked, local config kept", async () => {
+  for (const id of ["nope", "tid_a"]) {
+    await writeConfig(
+      {
+        serverUrl: "https://srv",
+        tokens: [
+          {
+            tokenId: "tid_a",
+            token: "dvct_a",
+            userId: "operator",
+            scopes: ["dovecote:admin"],
+            expiresAt: futureExpiry(),
+          },
+        ],
+      },
+      cfgPath
+    );
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runMain({
+      argv: ["tokens", "revoke", id],
+      env: { HOME: "/no" },
+      stdout: (s) => out.push(s),
+      stderr: (s) => err.push(s),
+      configPath: cfgPath,
+      fetchImpl: makeFetch(() =>
+        new Response(
+          JSON.stringify({ revoked: false, tokenId: id, notice: "ok" }),
+          { status: 200 }
+        )
+      ),
+    });
+    expect(code).toBe(ExitCode.NOT_FOUND);
+    expect(out.join("")).not.toContain("Revoked");
+    expect(err.join("")).toContain(`Token not found: ${id}`);
+    expect((await readConfig(cfgPath))?.tokens[0]?.tokenId).toBe("tid_a");
+  }
+});

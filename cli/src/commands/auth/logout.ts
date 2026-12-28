@@ -28,6 +28,7 @@ export async function runAuthLogout(ctx: CmdCtx): Promise<number> {
     res = await client.request({
       method: "DELETE",
       path: `/v1/tokens/${tok.tokenId}`,
+      skipRenew: true,
     });
   } catch (e) {
     if (e instanceof CliError && e.code === ExitCode.TOKEN_EXPIRED) {
