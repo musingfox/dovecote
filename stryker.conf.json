@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "bun test"
+    "command": "bun test --path-ignore-patterns 'test/e2e/**' --path-ignore-patterns 'test/integration/**' --path-ignore-patterns 'cli/**' --path-ignore-patterns 'gateway/**' --path-ignore-patterns 'test/removal/channel-env-surface.test.ts' --path-ignore-patterns 'test/scripts/lefthook-bun-guard.test.ts' --path-ignore-patterns 'test/scripts/lefthook-rg-guards.test.ts'"
   },
   "coverageAnalysis": "off",
   "mutate": ["src/**/*.ts", "!cli/**"],
