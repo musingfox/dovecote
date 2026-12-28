@@ -12,6 +12,7 @@
  * carve-out — see `src/index.ts`).
  */
 
+import { describeFirstIssue } from "./contracts/validation.js";
 import { Hono } from "hono";
 import type { ExecutionContext, KVNamespace } from "@cloudflare/workers-types";
 import type { Env } from "./types.js";
@@ -135,9 +136,7 @@ export function createAuthGithubOidcApp(services: GithubOidcServices) {
     }
     const parsed = tokenExchangeOidcRequestSchema.safeParse(rawBody);
     if (!parsed.success) {
-      const msg = parsed.error.issues[0]?.message ?? "Invalid request";
-      const path = parsed.error.issues[0]?.path?.join(".") ?? "";
-      const desc = path ? `${path}: ${msg}` : msg;
+      const desc = describeFirstIssue(parsed.error);
       writeAudit(env, ctx, {
         event: "auth.exchange.oidc",
         ok: false,
